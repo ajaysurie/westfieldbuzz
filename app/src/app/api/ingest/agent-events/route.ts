@@ -3,6 +3,12 @@ import { EVENT_CATEGORIES } from "@/lib/events/types";
 import { getAdminDb } from "@/lib/server/firebase-admin";
 import { authorizeAgentIngest } from "@/lib/server/ingestion/agent-auth";
 import { reconcileSource } from "@/lib/server/ingestion/firestore-repository";
+import {
+  createFirebaseImageStore,
+  storeInstagramImage,
+  type ImageStore,
+  type StoredImageResult,
+} from "@/lib/server/ingestion/instagram-images";
 import { checkLocation } from "@/lib/server/ingestion/location-guard";
 import { parseSourceDateTime } from "@/lib/server/ingestion/time";
 import type {
@@ -12,6 +18,8 @@ import type {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+// Image copies are fetched inside the request; see IMAGE_BUDGET_MS.
+export const maxDuration = 60;
 
 const SOURCE_ID = "muse-agent-instagram";
 const TIMEZONE = "America/New_York";
@@ -19,6 +27,11 @@ const MAX_EVENTS_PER_REQUEST = 100;
 const MAX_PAST_DAYS = 14;
 const MAX_FUTURE_DAYS = 366;
 const MAX_EVENT_HOURS = 72;
+const MAX_IMAGE_URL_LENGTH = 2000;
+const IMAGE_CONCURRENCY = 4;
+// Posts not reached within this budget keep their events and get an image on
+// a later push, so one slow CDN never blocks the calendar.
+const IMAGE_BUDGET_MS = 20_000;
 
 const AGENT_SOURCE: EventSourcePolicy = {
   id: SOURCE_ID,
@@ -43,6 +56,18 @@ interface DroppedEvent {
   reason: string;
 }
 
+/** An event kept without an image, and why. */
+type ImageFailure = DroppedEvent;
+
+interface ValidEvent {
+  observation: SourceObservation;
+  shortcode: string;
+  /** Muse's image_url, when it sent a usable string. */
+  imageUrl?: string;
+  /** Set when image_url was present but unusable; the event is still kept. */
+  imageProblem?: string;
+}
+
 function stringField(value: unknown, maxLength: number): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -61,12 +86,16 @@ function instagramShortcode(postUrl: string): string | null {
  * Validate one pushed event. Returns either a pipeline-ready observation or a
  * human-readable drop reason. The endpoint never invents facts: anything
  * ambiguous or malformed is dropped and reported, never defaulted into the
- * calendar.
+ * calendar. An unusable image_url never drops an event.
+ *
+ * Fields: instagram_handle, post_url, title, date, endDate?, location, town,
+ * category?, description?, and image_url? (a direct Instagram CDN link to the
+ * post's image or reel cover, sent in the same push; omit when there is none).
  */
 function validateEvent(
   raw: unknown,
   now: Date
-): { observation: SourceObservation } | { drop: string; title: string } {
+): ValidEvent | { drop: string; title: string } {
   if (typeof raw !== "object" || raw === null) {
     return { drop: "event is not an object", title: "" };
   }
@@ -143,7 +172,47 @@ function validateEvent(
     sourceEventId: `ig:${handle.toLowerCase()}:${shortcode}#${dateKey}`,
     sourceUrl: postUrl,
   };
-  return { observation };
+
+  if (event.image_url === undefined || event.image_url === null || event.image_url === "") {
+    return { observation, shortcode };
+  }
+  const imageUrl = stringField(event.image_url, MAX_IMAGE_URL_LENGTH);
+  return imageUrl
+    ? { observation, shortcode, imageUrl }
+    : { observation, shortcode, imageProblem: `image_url must be a link of at most ${MAX_IMAGE_URL_LENGTH} characters` };
+}
+
+/**
+ * One stored image per post: a post that lists several events is fetched
+ * once. Runs a few downloads at a time and stops starting new ones when the
+ * budget runs out.
+ */
+async function storePostImages(
+  posts: Map<string, string>,
+  makeStore: () => ImageStore
+): Promise<Map<string, StoredImageResult>> {
+  const results = new Map<string, StoredImageResult>();
+  if (posts.size === 0) return results;
+  let store: ImageStore;
+  try {
+    store = makeStore();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "image storage is not configured";
+    for (const shortcode of posts.keys()) results.set(shortcode, { status: "failed", reason });
+    return results;
+  }
+  const deadline = Date.now() + IMAGE_BUDGET_MS;
+  const queue = [...posts];
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [shortcode, imageUrl] = next;
+      results.set(shortcode, Date.now() > deadline
+        ? { status: "failed", reason: "skipped to stay within the request time; retried on the next push" }
+        : await storeInstagramImage({ shortcode, imageUrl, store }));
+    }
+  };
+  await Promise.all(Array.from({ length: IMAGE_CONCURRENCY }, worker));
+  return results;
 }
 
 export async function POST(request: Request) {
@@ -182,15 +251,36 @@ export async function POST(request: Request) {
   }
 
   const now = new Date();
-  const observations: SourceObservation[] = [];
+  const valid: Array<ValidEvent & { index: number }> = [];
   const dropped: DroppedEvent[] = [];
   events.forEach((raw, index) => {
     const result = validateEvent(raw, now);
     if ("observation" in result) {
-      observations.push(result.observation);
+      valid.push({ ...result, index });
     } else {
       dropped.push({ index, title: result.title, reason: result.drop });
     }
+  });
+
+  const posts = new Map<string, string>();
+  for (const event of valid) {
+    if (event.imageUrl && !posts.has(event.shortcode)) posts.set(event.shortcode, event.imageUrl);
+  }
+  const images = await storePostImages(posts, createFirebaseImageStore);
+  const imageFailures: ImageFailure[] = [];
+  let imagesStored = 0;
+  let imagesReused = 0;
+  for (const result of images.values()) {
+    if (result.status === "stored") imagesStored += 1;
+    if (result.status === "reused") imagesReused += 1;
+  }
+  const observations = valid.map((event) => {
+    const image = event.imageUrl ? images.get(event.shortcode) : undefined;
+    const problem = event.imageProblem ?? (image?.status === "failed" ? image.reason : undefined);
+    if (problem) imageFailures.push({ index: event.index, title: event.observation.title, reason: problem });
+    return image && image.status !== "failed"
+      ? { ...event.observation, imageUrl: image.url }
+      : event.observation;
   });
 
   const result = await reconcileSource({
@@ -222,5 +312,6 @@ export async function POST(request: Request) {
     verified: counts.verified ?? 0,
     candidates: counts.candidates ?? 0,
     safetyHeld: counts.safetyHeld ?? false,
+    images: { stored: imagesStored, reused: imagesReused, failed: imageFailures },
   });
 }

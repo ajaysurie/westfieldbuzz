@@ -6,6 +6,7 @@ import {
 } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 
 const ADMIN_APP_NAME = "westfieldbuzz-server";
 const databaseCache = new Map<string, Firestore>();
@@ -68,6 +69,12 @@ export function getAdminDb(databaseId = currentDatabaseName()): Firestore {
   database.settings({ ignoreUndefinedProperties: true });
   databaseCache.set(databaseId, database);
   return database;
+}
+
+/** The Firebase Storage bucket for event images. Throws when none is configured. */
+export function getAdminBucket(name = process.env.FIREBASE_STORAGE_BUCKET ?? process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) {
+  if (!name) throw new Error("image storage is not configured");
+  return getStorage(getAdminApp()).bucket(name);
 }
 
 export function getAdminAuth(): Auth {

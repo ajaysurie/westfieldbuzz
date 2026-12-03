@@ -2,6 +2,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   reconcileSource: vi.fn(),
+  storeInstagramImage: vi.fn(),
+  createFirebaseImageStore: vi.fn(),
 }));
 
 vi.mock("@/lib/server/firebase-admin", () => ({
@@ -10,6 +12,11 @@ vi.mock("@/lib/server/firebase-admin", () => ({
 
 vi.mock("@/lib/server/ingestion/firestore-repository", () => ({
   reconcileSource: mocks.reconcileSource,
+}));
+
+vi.mock("@/lib/server/ingestion/instagram-images", () => ({
+  storeInstagramImage: mocks.storeInstagramImage,
+  createFirebaseImageStore: mocks.createFirebaseImageStore,
 }));
 
 import { POST } from "./route";
@@ -51,6 +58,10 @@ describe("agent events ingest route", () => {
     mocks.reconcileSource.mockResolvedValue({
       created: 1, updated: 0, verified: 0, candidates: 0, safetyHeld: false,
     });
+    mocks.createFirebaseImageStore.mockReturnValue({ find: vi.fn(), save: vi.fn() });
+    mocks.storeInstagramImage.mockImplementation(async ({ shortcode }: { shortcode: string }) => ({
+      status: "stored", url: `https://storage.example/${shortcode}`,
+    }));
   });
 
   it("returns 401 without an authorization header", async () => {
@@ -156,5 +167,66 @@ describe("agent events ingest route", () => {
       `ig:stagehousetavern:DEF456#${event.date.slice(0, 10)}`
     );
     expect(observation.category).toBe("Music");
+  });
+
+  describe("image_url", () => {
+    const CDN = "https://scontent.cdninstagram.com/v/t51/123_n.jpg?oe=6750A1B2";
+
+    it("stores the post image and puts our copy on the event", async () => {
+      const response = await POST(request({ events: [validEvent({ image_url: CDN })] }));
+      const body = await response.json();
+
+      expect(mocks.storeInstagramImage).toHaveBeenCalledWith(expect.objectContaining({ shortcode: "ABC123xyz", imageUrl: CDN }));
+      expect(mocks.reconcileSource.mock.calls[0][0].observations[0].imageUrl).toBe("https://storage.example/ABC123xyz");
+      expect(body.images).toEqual({ stored: 1, reused: 0, failed: [] });
+    });
+
+    it("fetches a post's image once when the post lists several events", async () => {
+      const response = await POST(request({ events: [
+        validEvent({ image_url: CDN, date: futureISO(7) }),
+        validEvent({ image_url: CDN, date: futureISO(8) }),
+      ] }));
+      const observations = mocks.reconcileSource.mock.calls[0][0].observations;
+
+      expect(mocks.storeInstagramImage).toHaveBeenCalledTimes(1);
+      expect(observations.map((o: { imageUrl?: string }) => o.imageUrl)).toEqual([
+        "https://storage.example/ABC123xyz", "https://storage.example/ABC123xyz",
+      ]);
+      expect((await response.json()).images.stored).toBe(1);
+    });
+
+    it("keeps an event without an image when storing fails, and says why", async () => {
+      mocks.storeInstagramImage.mockResolvedValue({ status: "failed", reason: "image download timed out" });
+      const body = await (await POST(request({ events: [validEvent({ image_url: CDN })] }))).json();
+      const observation = mocks.reconcileSource.mock.calls[0][0].observations[0];
+
+      expect(body.accepted).toBe(1);
+      expect(observation).not.toHaveProperty("imageUrl");
+      expect(body.images.failed).toEqual([{ index: 0, title: "Live Jazz Friday", reason: "image download timed out" }]);
+    });
+
+    it("keeps an event whose image_url is not a string, without trying to fetch", async () => {
+      const body = await (await POST(request({ events: [validEvent({ image_url: 42 })] }))).json();
+
+      expect(body.accepted).toBe(1);
+      expect(mocks.storeInstagramImage).not.toHaveBeenCalled();
+      expect(body.images.failed[0].reason).toContain("image_url must be a link");
+    });
+
+    it("keeps every event when image storage is not set up", async () => {
+      mocks.createFirebaseImageStore.mockImplementation(() => { throw new Error("image storage is not configured"); });
+      const body = await (await POST(request({ events: [validEvent({ image_url: CDN })] }))).json();
+
+      expect(body.accepted).toBe(1);
+      expect(mocks.storeInstagramImage).not.toHaveBeenCalled();
+      expect(body.images.failed[0].reason).toBe("image storage is not configured");
+    });
+
+    it("does not touch storage for events without image_url", async () => {
+      const body = await (await POST(request({ events: [validEvent(), validEvent({ image_url: "" })] }))).json();
+
+      expect(mocks.createFirebaseImageStore).not.toHaveBeenCalled();
+      expect(body.images).toEqual({ stored: 0, reused: 0, failed: [] });
+    });
   });
 });
