@@ -148,6 +148,16 @@ function libCalCategories(event: UnknownRecord): string[] {
   return values.map(text).filter(Boolean);
 }
 
+/**
+ * A LibCal event's own photo. Events without one fall back to the calendar's
+ * shared template image (a /template/ path), which is the same picture on
+ * every such event, so it is skipped in favor of the site's own fallback.
+ */
+function libCalImage(event: UnknownRecord): string | undefined {
+  const url = safeImageUrl(event.featured_image);
+  return url && !/\/template\//.test(url) ? url : undefined;
+}
+
 export function parseLibCalPayload(
   source: EventSourcePolicy,
   payload: unknown,
@@ -195,6 +205,7 @@ export function parseLibCalPayload(
         text(record(event.url).public ?? event.url) ||
         source.publicUrl ||
         source.url,
+      imageUrl: libCalImage(event),
     });
   }
 
