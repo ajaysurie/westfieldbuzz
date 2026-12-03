@@ -45,7 +45,7 @@ Also in `app/package.json`:
 - `npm run verify:pr` — `verify` + `next build`
 - `npm run test:rules` — Firestore emulator (needs JDK)
 
-Env: README lists `CRON_SECRET`, `EMAIL_TOKEN_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_FIREBASE_*`, `NEXT_PUBLIC_FIRESTORE_DB`, Firebase Admin, Resend, `OPENAI_API_KEY`, `GEMINI_API_KEY`. Client Firestore (`app/src/lib/firebase.ts`) needs `NEXT_PUBLIC_FIREBASE_*`. Default DB name is `westfieldbuzz-dev` in development. Homepage/events load **published** events in the browser via `getPublicEvents` (`publicationStatus == "published"`).
+Env: README lists `CRON_SECRET`, `EMAIL_TOKEN_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_FIREBASE_*`, `NEXT_PUBLIC_FIRESTORE_DB`, Firebase Admin, Resend, `AI_GATEWAY_API_KEY` (local only; Vercel uses OIDC). Client Firestore (`app/src/lib/firebase.ts`) needs `NEXT_PUBLIC_FIREBASE_*`. Default DB name is `westfieldbuzz-dev` in development. Homepage/events load **published** events in the browser via `getPublicEvents` (`publicationStatus == "published"`).
 
 `app/README.md` cites `.env.example`. **That file is not in git.** `app/.gitignore` ignores `.env*`, so local secrets live in untracked `app/.env.local`. If those keys are missing, local UI shell can still boot; agenda/search data will not.
 

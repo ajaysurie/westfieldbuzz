@@ -1,6 +1,6 @@
 /**
  * Runs fetchSourceEvents against the new venue sources to prove the fetch
- * half end to end. Without GEMINI_API_KEY the extractor skips cleanly, so
+ * half end to end. Without AI_GATEWAY_API_KEY the extractor skips cleanly, so
  * instagram/llm-extract results show fetched text + errors but no events —
  * that still proves captions and pages flow through the real adapters.
  *

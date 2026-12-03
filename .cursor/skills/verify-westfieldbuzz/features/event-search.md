@@ -24,7 +24,7 @@ VERIFY_BASE_URL="$VERIFY_BASE_URL" node .cursor/skills/verify-westfieldbuzz/help
 
 Smoke (`app/e2e/smoke.spec.ts` "a sentence returns parsed chips…"): fill `input#event-search, input[type='search'], input[type='text']` with `something fun for kids this weekend`, Enter, wait up to 20s, body must not contain `parser was unavailable`, must match `/events checked/i`. That smoke is strict (fails on parser fallback or empty inventory without provenance). `drive.mjs` records `parser-fallback` / `no-matches` / `results` instead of forcing a product fix.
 
-Local without `OPENAI_API_KEY`: expect the controlled unavailable/fallback path, not a hang.
+Local without `AI_GATEWAY_API_KEY`: expect the controlled unavailable/fallback path, not a hang.
 
 ## Gotchas
 

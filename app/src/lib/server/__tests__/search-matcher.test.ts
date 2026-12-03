@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { matchEventsWithModel, selectPromptCandidates } from "../search-matcher";
 import type { SearchableEvent } from "@/lib/search/event-retrieval";
+import type { GenerateJson } from "@/lib/server/ai";
 
 function candidate(id: string, title: string): SearchableEvent {
   return {
@@ -32,13 +33,9 @@ function candidate(id: string, title: string): SearchableEvent {
   };
 }
 
-function geminiResponse(payload: unknown): Response {
-  return new Response(
-    JSON.stringify({
-      candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }],
-    }),
-    { status: 200 }
-  );
+/** A model that answers with `payload`, recording what it was asked. */
+function model(payload: unknown) {
+  return vi.fn<GenerateJson>(async () => payload);
 }
 
 const candidates = [candidate("a", "Jazz Night"), candidate("b", "Book Sale")];
@@ -86,83 +83,73 @@ describe("selectPromptCandidates", () => {
 
 describe("matchEventsWithModel", () => {
   it("unlinks a citation that spans a whole sentence instead of the event name", async () => {
-    const fetchImpl = vi.fn(async () =>
-      geminiResponse({
-        matches: [{ eventId: "a", reason: "jazz" }],
-        narrative: [
-          { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown.", eventId: "a" },
-        ],
-      })
-    );
-    const result = await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" });
+    const generate = model({
+      matches: [{ eventId: "a", reason: "jazz" }],
+      narrative: [
+        { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown.", eventId: "a" },
+      ],
+    });
+    const result = await matchEventsWithModel({ query: "q", candidates, generate });
     expect(result?.narrative).toEqual([
       { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown." },
     ]);
   });
 
-  it("asks for low thinking so search stays fast", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => geminiResponse({ matches: [] }));
-    await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k", model: "gemini-3.7-flash" });
-    const body = JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string);
-    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+  it("asks for low reasoning so search stays fast", async () => {
+    const generate = model({ matches: [], narrative: [] });
+    await matchEventsWithModel({ query: "q", candidates, generate });
+    expect(generate.mock.calls[0]![0]).toMatchObject({ reasoning: "low" });
   });
 
   it("returns grounded matches in model order with reasons", async () => {
-    const fetchImpl = vi.fn(async () =>
-      geminiResponse({
-        matches: [
-          { eventId: "b", reason: "weekend book sale fits browsing" },
-          { eventId: "a", reason: "evening jazz for a night out" },
-        ],
-        narrative: [{ text: "The " }, { text: "book sale", eventId: "b" }, { text: " is the easy pick." }],
-      })
-    );
-    const result = await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" });
+    const generate = model({
+      matches: [
+        { eventId: "b", reason: "weekend book sale fits browsing" },
+        { eventId: "a", reason: "evening jazz for a night out" },
+      ],
+      narrative: [{ text: "The ", eventId: null }, { text: "book sale", eventId: "b" }, { text: " is the easy pick.", eventId: null }],
+    });
+    const result = await matchEventsWithModel({ query: "q", candidates, generate });
     expect(result?.matches.map((m) => m.event.id)).toEqual(["b", "a"]);
     expect(result?.matches[0].reason).toContain("book sale");
     expect(result?.narrative?.[1]).toMatchObject({ eventId: "b" });
   });
 
   it("rejects a payload citing an unknown event id", async () => {
-    const fetchImpl = vi.fn(async () =>
-      geminiResponse({ matches: [{ eventId: "zzz", reason: "invented" }] })
-    );
-    expect(await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" })).toBeNull();
+    const generate = model({ matches: [{ eventId: "zzz", reason: "invented" }], narrative: [] });
+    expect(await matchEventsWithModel({ query: "q", candidates, generate })).toBeNull();
   });
 
   it("rejects duplicate event ids", async () => {
-    const fetchImpl = vi.fn(async () =>
-      geminiResponse({
-        matches: [
-          { eventId: "a", reason: "one" },
-          { eventId: "a", reason: "two" },
-        ],
-      })
-    );
-    expect(await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" })).toBeNull();
+    const generate = model({
+      matches: [
+        { eventId: "a", reason: "one" },
+        { eventId: "a", reason: "two" },
+      ],
+      narrative: [],
+    });
+    expect(await matchEventsWithModel({ query: "q", candidates, generate })).toBeNull();
   });
 
-  it("accepts an empty matches list as a real answer", async () => {
-    const fetchImpl = vi.fn(async () => geminiResponse({ matches: [] }));
-    const result = await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" });
+  it("accepts an empty matches list as a real answer, with no narrative", async () => {
+    const result = await matchEventsWithModel({ query: "q", candidates, generate: model({ matches: [], narrative: [] }) });
     expect(result?.matches).toEqual([]);
+    expect(result?.narrative).toBeNull();
   });
 
-  it("returns null without an api key or candidates, and on transport failure", async () => {
-    const fetchImpl = vi.fn(async () => new Response("err", { status: 500 }));
-    expect(await matchEventsWithModel({ query: "q", candidates: [], fetchImpl, apiKey: "k" })).toBeNull();
-    expect(await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "" })).toBeNull();
-    expect(await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" })).toBeNull();
+  it("returns null with no candidates, and when the model call fails", async () => {
+    const failing = vi.fn<GenerateJson>(async () => { throw new Error("gateway down"); });
+    expect(await matchEventsWithModel({ query: "q", candidates: [], generate: failing })).toBeNull();
+    expect(failing).not.toHaveBeenCalled();
+    expect(await matchEventsWithModel({ query: "q", candidates, generate: failing })).toBeNull();
   });
 
   it("drops a narrative that cites an unmatched event but keeps matches", async () => {
-    const fetchImpl = vi.fn(async () =>
-      geminiResponse({
-        matches: [{ eventId: "a", reason: "fits" }],
-        narrative: [{ text: "ghost event", eventId: "nope" }],
-      })
-    );
-    const result = await matchEventsWithModel({ query: "q", candidates, fetchImpl, apiKey: "k" });
+    const generate = model({
+      matches: [{ eventId: "a", reason: "fits" }],
+      narrative: [{ text: "ghost event", eventId: "nope" }],
+    });
+    const result = await matchEventsWithModel({ query: "q", candidates, generate });
     expect(result?.matches).toHaveLength(1);
     expect(result?.narrative).toBeNull();
   });

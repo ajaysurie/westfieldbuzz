@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { composeNarrative, validateNarrative } from "../search-narrative";
 import type { SearchResultItem } from "@/lib/search/search-contract";
 
@@ -52,21 +52,22 @@ describe("validateNarrative (the grounding gate)", () => {
 });
 
 describe("composeNarrative", () => {
-  it("returns null with no key or no results, never throws", async () => {
-    expect(await composeNarrative({ query: "q", intent: {} as never, results: [], apiKey: "k" })).toBeNull();
+  it("returns null with no results, without calling the model", async () => {
+    const generate = vi.fn();
+    expect(await composeNarrative({ query: "q", intent: {} as never, results: [], generate })).toBeNull();
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("parses a grounded model response end to end", async () => {
-    const body = { candidates: [{ content: { parts: [{ text: JSON.stringify({ segments: [
-      { text: "Start with " }, { text: "Toddler Storytime", eventId: "e1" }, { text: "." },
-    ]}) }] } }] };
-    const fetchImpl = (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
-    const segments = await composeNarrative({ query: "kids saturday", intent: {} as never, results, apiKey: "k", fetchImpl });
+    const generate = vi.fn(async () => ({ segments: [
+      { text: "Start with ", eventId: null }, { text: "Toddler Storytime", eventId: "e1" }, { text: ".", eventId: null },
+    ]}));
+    const segments = await composeNarrative({ query: "kids saturday", intent: {} as never, results, generate });
     expect(segments?.map((s) => s.eventId ?? "")).toEqual(["", "e1", ""]);
   });
 
   it("degrades to null on model failure", async () => {
-    const fetchImpl = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
-    expect(await composeNarrative({ query: "q", intent: {} as never, results, apiKey: "k", fetchImpl })).toBeNull();
+    const generate = vi.fn(async () => { throw new Error("gateway down"); });
+    expect(await composeNarrative({ query: "q", intent: {} as never, results, generate })).toBeNull();
   });
 });

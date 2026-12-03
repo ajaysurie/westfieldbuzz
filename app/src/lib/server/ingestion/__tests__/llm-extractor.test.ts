@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AiUnavailableError, type GenerateJson } from "../../ai";
 import { extractEventsWithLlm, validateExtraction } from "../llm-extractor";
 import type { EventSourcePolicy } from "../types";
 
@@ -87,41 +88,36 @@ describe("validateExtraction", () => {
   });
 });
 
+const answer = (payload: unknown) => vi.fn<GenerateJson>(async () => payload);
+
 describe("extractEventsWithLlm", () => {
-  it("skips cleanly with a clear error when no API key is configured", async () => {
-    const result = await extractEventsWithLlm({
-      source, pageText: "whatever", window, apiKey: undefined,
-      fetchImpl: (() => { throw new Error("must not be called"); }) as unknown as typeof fetch,
-    });
-    // Force the env path to be empty for this assertion.
-    if (process.env.GEMINI_API_KEY) return; // environment has a key; covered elsewhere
+  it("skips cleanly with a clear error when the AI Gateway is not configured", async () => {
+    const generate = vi.fn<GenerateJson>(async () => { throw new AiUnavailableError(); });
+    const result = await extractEventsWithLlm({ source, pageText: "whatever", window, generate });
     expect(result.events).toHaveLength(0);
-    expect(result.errors.join(" ")).toContain("GEMINI_API_KEY");
+    expect(result.errors.join(" ")).toContain("AI Gateway is not configured");
   });
 
   it("parses a successful model response end to end", async () => {
-    const body = {
-      candidates: [{ content: { parts: [{ text: JSON.stringify({
-        events: [{ title: "Fall Festival", startIso: "2026-10-03T11:00:00", locationText: "Downtown Westfield" }],
-      }) }] } }],
-    };
-    const fetchImpl = (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
-    const result = await extractEventsWithLlm({ source, pageText: "page", window, apiKey: "test-key", fetchImpl });
+    const generate = answer({
+      events: [{ title: "Fall Festival", startIso: "2026-10-03T11:00:00", locationText: "Downtown Westfield" }],
+    });
+    const result = await extractEventsWithLlm({ source, pageText: "page", window, generate });
     expect(result.errors).toHaveLength(0);
     expect(result.events.map((event) => event.title)).toEqual(["Fall Festival"]);
+    expect(generate.mock.calls[0]![0]).toMatchObject({ webSearch: false });
+    expect(generate.mock.calls[0]![0].prompt).toContain("page");
   });
 
-  it("surfaces an HTTP failure as an error rather than throwing", async () => {
-    const fetchImpl = (async () => new Response("quota exceeded", { status: 429 })) as unknown as typeof fetch;
-    const result = await extractEventsWithLlm({ source, pageText: "page", window, apiKey: "test-key", fetchImpl });
+  it("surfaces a failed call as an error rather than throwing", async () => {
+    const generate = vi.fn<GenerateJson>(async () => { throw new Error("Insufficient funds (HTTP 402)"); });
+    const result = await extractEventsWithLlm({ source, pageText: "page", window, generate });
     expect(result.events).toHaveLength(0);
-    expect(result.errors.join(" ")).toContain("429");
+    expect(result.errors.join(" ")).toContain("402");
   });
 
-  it("treats unparseable model output as failure, not as zero events", async () => {
-    const body = { candidates: [{ content: { parts: [{ text: "not json at all" }] } }] };
-    const fetchImpl = (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
-    const result = await extractEventsWithLlm({ source, pageText: "page", window, apiKey: "test-key", fetchImpl });
+  it("treats malformed model output as failure, not as zero events", async () => {
+    const result = await extractEventsWithLlm({ source, pageText: "page", window, generate: answer("not an object") });
     expect(result.errors.length).toBeGreaterThan(0);
   });
 });
@@ -138,33 +134,29 @@ describe("llm-search mode", () => {
   it("keeps cited results and drops uncited ones", async () => {
     // The street-fair case: search surfaces a real event with a citation, and a
     // hallucinated one without. Only the cited event survives.
-    const body = {
-      candidates: [{ content: { parts: [{ text: JSON.stringify({
-        events: [
-          { title: "Westfield Street Fair & Craft Show", startIso: "2026-08-22T11:00:00",
-            locationText: "South Avenue West & Boulevard, Westfield",
-            eventUrl: "https://allevents.in/westfield-nj/street-fair" },
-          { title: "Made Up Gala", startIso: "2026-08-22T19:00:00", locationText: "Somewhere, Westfield" },
-        ],
-      }) }] } }],
-    };
-    const fetchImpl = (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
-    const result = await extractEventsWithLlm({ source: searchSource, pageText: "", window, apiKey: "k", fetchImpl });
+    const generate = answer({
+      events: [
+        { title: "Westfield Street Fair & Craft Show", startIso: "2026-08-22T11:00:00",
+          locationText: "South Avenue West & Boulevard, Westfield",
+          eventUrl: "https://allevents.in/westfield-nj/street-fair" },
+        { title: "Made Up Gala", startIso: "2026-08-22T19:00:00", locationText: "Somewhere, Westfield" },
+      ],
+    });
+    const result = await extractEventsWithLlm({ source: { ...searchSource, searchQueries: ["one angle"] } as EventSourcePolicy, pageText: "", window, generate });
 
     expect(result.events.map((event) => event.title)).toEqual(["Westfield Street Fair & Craft Show"]);
     expect(result.events[0].sourceUrl).toBe("https://allevents.in/westfield-nj/street-fair");
     expect(result.errors.join(" ")).toContain("uncited");
   });
 
-  it("requests search grounding from the model", async () => {
-    let sentBody = "";
-    const fetchImpl = (async (_url: unknown, init?: { body?: string }) => {
-      sentBody = init?.body ?? "";
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"events":[]}' }] } }] }), { status: 200 });
-    }) as unknown as typeof fetch;
-    await extractEventsWithLlm({ source: searchSource, pageText: "", window, apiKey: "k", fetchImpl });
+  it("asks the model to search the web, once per angle", async () => {
+    const generate = answer({ events: [] });
+    await extractEventsWithLlm({ source: searchSource, pageText: "", window, generate });
 
-    expect(sentBody).toContain("google_search");
-    expect(sentBody).toContain("Westfield");
+    expect(generate.mock.calls.length).toBeGreaterThan(1);
+    for (const [call] of generate.mock.calls) {
+      expect(call.webSearch).toBe(true);
+      expect(call.prompt).toContain("Westfield");
+    }
   });
 });
