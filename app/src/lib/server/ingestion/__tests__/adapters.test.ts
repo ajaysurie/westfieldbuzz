@@ -7,6 +7,7 @@ import {
   humanVenue,
   parseICalPayload,
   parseJsonLdPayload,
+  parseLibCalPayload,
   parseMecHtml,
   parseSquarespacePayload,
   parseTribePayload,
@@ -712,4 +713,43 @@ describe("instagram-profile adapter", () => {
     expect(result.complete).toBe(false);
     expect(result.errors.join(" ")).toContain("no post links");
   }, 15_000);
+});
+
+describe("libcal adapter", () => {
+  function libCalEvent(id: number, featuredImage?: unknown) {
+    return {
+      id,
+      title: `Library program ${id}`,
+      startdt: "2026-09-12 10:00:00",
+      enddt: "2026-09-12 11:00:00",
+      location: { name: "Children's Room" },
+      url: { public: `https://events.wmlnj.org/event/${id}` },
+      ...(featuredImage === undefined ? {} : { featured_image: featuredImage }),
+    };
+  }
+
+  it("uses each event's own featured image", () => {
+    const parsed = parseLibCalPayload(source("wml-libcal"), {
+      results: [libCalEvent(1, "https://d68g328n4ug0e.cloudfront.net/misc/5657/events/15909/2026_09_29_11_33_16.jpg")],
+    }, window);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.events[0]).toMatchObject({
+      title: "Library program 1",
+      sourceUrl: "https://events.wmlnj.org/event/1",
+      imageUrl: "https://d68g328n4ug0e.cloudfront.net/misc/5657/events/15909/2026_09_29_11_33_16.jpg",
+    });
+  });
+
+  it("skips the calendar's shared template image, a missing image, and non-web values", () => {
+    const parsed = parseLibCalPayload(source("wml-libcal"), {
+      results: [
+        libCalEvent(2, "https://lcimages.s3.amazonaws.com/data/feat_img/5657/template/1700154920.jpg"),
+        libCalEvent(3),
+        libCalEvent(4, ""),
+        libCalEvent(5, "javascript:alert(1)"),
+      ],
+    }, window);
+    expect(parsed.events).toHaveLength(4);
+    expect(parsed.events.map((event) => event.imageUrl)).toEqual([undefined, undefined, undefined, undefined]);
+  });
 });
