@@ -12,12 +12,12 @@ import {
 /**
  * The one way this app calls a language model: Vercel AI Gateway, structured
  * JSON out. On Vercel the gateway authenticates with the deployment's OIDC
- * token and bills the Vercel account, so there is no provider key to manage.
- * Locally, set AI_GATEWAY_API_KEY (or run `vercel env pull`); without either,
- * calls fail fast with AiUnavailableError and every caller degrades.
+ * token (the SDK reads it from the request) and bills the Vercel account, so
+ * there is no provider key to manage. Locally, set AI_GATEWAY_API_KEY or run
+ * `vercel env pull`; without either, calls throw and every caller degrades.
  *
  * Callers validate the returned value themselves; this only promises it
- * parsed against the schema. Errors and timeouts throw.
+ * parsed against the schema. Errors and timeouts are logged, then thrown.
  */
 
 export const DEFAULT_AI_MODEL = "openai/gpt-6-luna";
@@ -36,36 +36,31 @@ export interface GenerateJsonInput {
 
 export type GenerateJson = (input: GenerateJsonInput) => Promise<unknown>;
 
-export class AiUnavailableError extends Error {
-  constructor() {
-    super("AI Gateway is not configured (no AI_GATEWAY_API_KEY and not running on Vercel)");
-    this.name = "AiUnavailableError";
-  }
-}
-
 export function aiModel(): string {
   return process.env.WESTFIELDBUZZ_AI_MODEL || DEFAULT_AI_MODEL;
 }
 
-function gatewayConfigured(): boolean {
-  return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL);
-}
-
 export const generateJson: GenerateJson = async (input) => {
-  if (!gatewayConfigured()) throw new AiUnavailableError();
-  const { output } = await generateText({
-    model: aiModel(),
-    system: input.system,
-    prompt: input.prompt,
-    output: Output.object({ schema: jsonSchema(input.schema) }),
-    ...(input.webSearch
-      ? { tools: { web_search: gateway.tools.perplexitySearch() }, stopWhen: isStepCount(6) }
-      : {}),
-    ...(input.reasoning ? { reasoning: input.reasoning } : {}),
-    abortSignal: AbortSignal.timeout(input.timeoutMs),
-    maxRetries: 1,
-  });
-  return output;
+  const model = aiModel();
+  try {
+    const { output } = await generateText({
+      model,
+      system: input.system,
+      prompt: input.prompt,
+      output: Output.object({ schema: jsonSchema(input.schema) }),
+      ...(input.webSearch
+        ? { tools: { web_search: gateway.tools.perplexitySearch() }, stopWhen: isStepCount(6) }
+        : {}),
+      ...(input.reasoning ? { reasoning: input.reasoning } : {}),
+      abortSignal: AbortSignal.timeout(input.timeoutMs),
+      maxRetries: 1,
+    });
+    return output;
+  } catch (error) {
+    // Callers turn failures into quiet fallbacks, so this is the one place the cause is visible.
+    console.warn(`[ai] ${model} call failed: ${describeAiError(error)}`);
+    throw error;
+  }
 };
 
 /** True when the error is our own timeout firing. */
