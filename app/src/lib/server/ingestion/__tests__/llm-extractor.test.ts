@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AiUnavailableError, type GenerateJson } from "../../ai";
+import type { GenerateJson } from "../../ai";
 import { extractEventsWithLlm, validateExtraction } from "../llm-extractor";
 import type { EventSourcePolicy } from "../types";
 
@@ -91,11 +91,11 @@ describe("validateExtraction", () => {
 const answer = (payload: unknown) => vi.fn<GenerateJson>(async () => payload);
 
 describe("extractEventsWithLlm", () => {
-  it("skips cleanly with a clear error when the AI Gateway is not configured", async () => {
-    const generate = vi.fn<GenerateJson>(async () => { throw new AiUnavailableError(); });
+  it("skips cleanly with a clear error when the AI Gateway is unreachable", async () => {
+    const generate = vi.fn<GenerateJson>(async () => { throw new Error("AI Gateway authentication failed"); });
     const result = await extractEventsWithLlm({ source, pageText: "whatever", window, generate });
     expect(result.events).toHaveLength(0);
-    expect(result.errors.join(" ")).toContain("AI Gateway is not configured");
+    expect(result.errors.join(" ")).toContain("AI Gateway authentication failed");
   });
 
   it("parses a successful model response end to end", async () => {

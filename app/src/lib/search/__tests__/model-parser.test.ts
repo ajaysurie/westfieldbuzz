@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { emptySearchIntent } from "../event-intent";
 import { createIntentParser, parseIntentResilient } from "@/lib/server/event-intent-parser";
-import { AiUnavailableError, type GenerateJson } from "@/lib/server/ai";
+import type { GenerateJson } from "@/lib/server/ai";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
 
@@ -37,8 +37,8 @@ describe("event intent parser", () => {
     expect(parsed.intent.budget?.freeOnly).toBe(true);
   });
 
-  it("is useful when the AI Gateway is not configured", async () => {
-    const parser = createIntentParser(async () => { throw new AiUnavailableError(); });
+  it("is useful when the AI Gateway is unreachable", async () => {
+    const parser = createIntentParser(async () => { throw new Error("AI Gateway authentication failed"); });
     const parsed = await parseIntentResilient({ query: "not sports Sunday", priorIntent: null, now: NOW, parser });
     expect(parsed.fallbackUsed).toBe(true);
     expect(parsed.parserWarning).toBe("model-unavailable");

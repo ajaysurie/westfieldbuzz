@@ -7,27 +7,33 @@ vi.mock("ai", async (importOriginal) => ({
   generateText: (options: unknown) => generateText(options),
 }));
 
-const { AiUnavailableError, DEFAULT_AI_MODEL, generateJson } = await import("../ai");
+const { DEFAULT_AI_MODEL, generateJson } = await import("../ai");
 
 const schema: JSONSchema7 = { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false };
 
 describe("generateJson", () => {
   beforeEach(() => {
-    vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
-    vi.stubEnv("VERCEL", "");
     vi.stubEnv("WESTFIELDBUZZ_AI_MODEL", "");
     generateText.mockReset();
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("fails fast without calling the gateway when no credentials exist", async () => {
-    await expect(generateJson({ prompt: "p", schema, timeoutMs: 1000 })).rejects.toBeInstanceOf(AiUnavailableError);
-    expect(generateText).not.toHaveBeenCalled();
+  it("calls the gateway even with no credential env vars, since on Vercel the OIDC token arrives on the request", async () => {
+    generateText.mockResolvedValue({ output: { ok: true } });
+    expect(await generateJson({ prompt: "p", schema, timeoutMs: 1000 })).toEqual({ ok: true });
+    expect(generateText).toHaveBeenCalledOnce();
+  });
+
+  it("logs the cause of a failed call and rethrows it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = new Error("Unauthenticated request to AI Gateway");
+    generateText.mockRejectedValue(failure);
+    await expect(generateJson({ prompt: "p", schema, timeoutMs: 1000 })).rejects.toBe(failure);
+    expect(warn).toHaveBeenCalledWith(`[ai] ${DEFAULT_AI_MODEL} call failed: Unauthenticated request to AI Gateway`);
+    warn.mockRestore();
   });
 
   it("calls the default model through the gateway and returns the structured output", async () => {
-    vi.stubEnv("VERCEL", "1");
     generateText.mockResolvedValue({ output: { ok: true } });
     expect(await generateJson({ system: "s", prompt: "p", schema, timeoutMs: 1000, reasoning: "low" })).toEqual({ ok: true });
     const options = generateText.mock.calls[0]![0];
@@ -37,7 +43,6 @@ describe("generateJson", () => {
   });
 
   it("adds a web search tool only when asked, and honors a model override", async () => {
-    vi.stubEnv("AI_GATEWAY_API_KEY", "k");
     vi.stubEnv("WESTFIELDBUZZ_AI_MODEL", "openai/gpt-6.1-terra");
     generateText.mockResolvedValue({ output: { ok: true } });
     await generateJson({ prompt: "p", schema, timeoutMs: 1000, webSearch: true });
