@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The LLM-backed adapters call the AI Gateway helper; tests answer for it.
+const generateJson = vi.hoisted(() => vi.fn());
+vi.mock("../../ai", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../ai")>()),
+  generateJson,
+}));
 import {
   deduplicateObservations,
   fetchSourceEvents,
@@ -570,38 +577,27 @@ describe("instagram-profile adapter", () => {
     };
   }
 
-  function llmResponse(events: unknown[]) {
-    return new Response(
-      JSON.stringify({
-        candidates: [
-          { content: { parts: [{ text: JSON.stringify({ events }) }] } },
-        ],
-      }),
-      { status: 200, headers: { "content-type": "application/json" } }
-    );
-  }
-
   it("reads post captions through the browse session and extracts cited events", async () => {
-    const key = process.env.GEMINI_API_KEY;
     const sid = process.env.INSTAGRAM_COOKIE;
-    process.env.GEMINI_API_KEY = "test-key";
     delete process.env.INSTAGRAM_COOKIE; // force the browse transport
+    generateJson.mockResolvedValueOnce({
+      events: [
+        {
+          title: "The Barn Dogs live",
+          description: "Live music, no cover",
+          startIso: "2026-09-18T21:00:00-04:00",
+          endIso: null,
+          locationText: "Stage House Tavern, Scotch Plains",
+          eventUrl: POSTS[0],
+          cancelled: false,
+        },
+      ],
+    });
     try {
       const result = await fetchSourceEvents({
         source: policy(),
         window,
         execImpl: execImpl(),
-        fetchImpl: async () =>
-          llmResponse([
-            {
-              title: "The Barn Dogs live",
-              description: "Live music, no cover",
-              startIso: "2026-09-18T21:00:00-04:00",
-              locationText: "Stage House Tavern, Scotch Plains",
-              eventUrl: POSTS[0],
-              cancelled: false,
-            },
-          ]),
       });
       expect(result.errors).toEqual([]);
       expect(result.complete).toBe(true);
@@ -617,18 +613,27 @@ describe("instagram-profile adapter", () => {
         `${POSTS[0]}#2026-09-19-the-barn-dogs-live`
       );
     } finally {
-      if (key === undefined) delete process.env.GEMINI_API_KEY;
-      else process.env.GEMINI_API_KEY = key;
       if (sid === undefined) delete process.env.INSTAGRAM_COOKIE;
       else process.env.INSTAGRAM_COOKIE = sid;
     }
   });
 
   it("uses the web_profile_info endpoint when INSTAGRAM_COOKIE is set", async () => {
-    const key = process.env.GEMINI_API_KEY;
     const sid = process.env.INSTAGRAM_COOKIE;
-    process.env.GEMINI_API_KEY = "test-key";
     process.env.INSTAGRAM_COOKIE = "test-session";
+    generateJson.mockResolvedValueOnce({
+      events: [
+        {
+          title: "The Barn Dogs live",
+          description: "",
+          startIso: "2026-09-18T21:00:00-04:00",
+          endIso: null,
+          locationText: "Stage House Tavern, Scotch Plains",
+          eventUrl: "https://www.instagram.com/p/AAA111/",
+          cancelled: false,
+        },
+      ],
+    });
     const profileJson = JSON.stringify({
       data: {
         user: {
@@ -663,15 +668,7 @@ describe("instagram-profile adapter", () => {
               headers: { "content-type": "application/json" },
             });
           }
-          return llmResponse([
-            {
-              title: "The Barn Dogs live",
-              startIso: "2026-09-18T21:00:00-04:00",
-              locationText: "Stage House Tavern, Scotch Plains",
-              eventUrl: "https://www.instagram.com/p/AAA111/",
-              cancelled: false,
-            },
-          ]);
+          throw new Error(`unexpected fetch ${u}`);
         },
       });
       expect(result.errors).toEqual([]);
@@ -681,8 +678,6 @@ describe("instagram-profile adapter", () => {
         "https://www.instagram.com/p/AAA111/"
       );
     } finally {
-      if (key === undefined) delete process.env.GEMINI_API_KEY;
-      else process.env.GEMINI_API_KEY = key;
       if (sid === undefined) delete process.env.INSTAGRAM_COOKIE;
       else process.env.INSTAGRAM_COOKIE = sid;
     }

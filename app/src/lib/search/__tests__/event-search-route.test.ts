@@ -1,19 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptySearchIntent } from "../event-intent";
 import { handleEventSearch } from "@/app/api/event-search/handler";
 import type { EventRepository } from "../event-retrieval";
 import { eventFixture } from "./test-events";
+import { AiUnavailableError, type GenerateJson } from "@/lib/server/ai";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
-const originalKey = process.env.OPENAI_API_KEY;
-const originalGeminiKey = process.env.GEMINI_API_KEY;
-
-afterEach(() => {
-  if (originalKey == null) delete process.env.OPENAI_API_KEY;
-  else process.env.OPENAI_API_KEY = originalKey;
-  if (originalGeminiKey == null) delete process.env.GEMINI_API_KEY;
-  else process.env.GEMINI_API_KEY = originalGeminiKey;
-});
+/** No AI Gateway: every model call fails the way an unconfigured deploy does. */
+const noModel: GenerateJson = async () => { throw new AiUnavailableError(); };
 
 function request(body: unknown): Request {
   return new Request("http://localhost/api/event-search", {
@@ -25,8 +19,6 @@ function request(body: unknown): Request {
 
 describe("POST /api/event-search", () => {
   it("returns deterministic fallback results when no model key is present", async () => {
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
     const repository: EventRepository = {
       async listPublishedEvents() {
         return [
@@ -35,7 +27,7 @@ describe("POST /api/event-search", () => {
         ];
       },
     };
-    const response = await handleEventSearch(request({ query: "free music Friday night near Cranford" }), { repository, now: NOW, skipRateLimit: true });
+    const response = await handleEventSearch(request({ query: "free music Friday night near Cranford" }), { repository, now: NOW, skipRateLimit: true, generate: noModel });
     const payload = await response.json();
     expect(response.status).toBe(200);
     expect(payload.ok).toBe(true);
@@ -45,10 +37,8 @@ describe("POST /api/event-search", () => {
   });
 
   it("returns an honest no-match state with relaxation suggestions", async () => {
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
     const repository: EventRepository = { async listPublishedEvents() { return []; } };
-    const response = await handleEventSearch(request({ query: "indoors Saturday for a 5-year-old" }), { repository, now: NOW, skipRateLimit: true });
+    const response = await handleEventSearch(request({ query: "indoors Saturday for a 5-year-old" }), { repository, now: NOW, skipRateLimit: true, generate: noModel });
     const payload = await response.json();
     expect(payload.ok).toBe(true);
     expect(payload.results).toEqual([]);
@@ -62,8 +52,8 @@ describe("POST /api/event-search", () => {
 
   it("validates query and prior intent limits", async () => {
     const repository: EventRepository = { async listPublishedEvents() { return []; } };
-    const tooLong = await handleEventSearch(request({ query: "x".repeat(401) }), { repository, now: NOW, skipRateLimit: true });
-    const badIntent = await handleEventSearch(request({ query: "music", intent: { version: 99 } }), { repository, now: NOW, skipRateLimit: true });
+    const tooLong = await handleEventSearch(request({ query: "x".repeat(401) }), { repository, now: NOW, skipRateLimit: true, generate: noModel });
+    const badIntent = await handleEventSearch(request({ query: "music", intent: { version: 99 } }), { repository, now: NOW, skipRateLimit: true, generate: noModel });
     expect(tooLong.status).toBe(400);
     expect(badIntent.status).toBe(400);
   });
@@ -75,7 +65,7 @@ describe("POST /api/event-search", () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: "x", padding: "y".repeat(20_000) }),
       }),
-      { skipRateLimit: true }
+      { skipRateLimit: true, generate: noModel }
     );
     expect(response.status).toBe(413);
   });
@@ -139,10 +129,8 @@ describe("POST /api/event-search", () => {
   });
 
   it("returns a privacy-safe controlled inventory configuration error", async () => {
-    delete process.env.OPENAI_API_KEY;
-    delete process.env.GEMINI_API_KEY;
     const repository: EventRepository = { async listPublishedEvents() { throw new Error("FIREBASE_PRIVATE_KEY=super-secret"); } };
-    const response = await handleEventSearch(request({ query: "music" }), { repository, now: NOW, skipRateLimit: true });
+    const response = await handleEventSearch(request({ query: "music" }), { repository, now: NOW, skipRateLimit: true, generate: noModel });
     const body = await response.text();
     expect(response.status).toBe(503);
     expect(body).toContain("inventory_unavailable");
@@ -151,8 +139,6 @@ describe("POST /api/event-search", () => {
   });
 
   it("loads events while parsing and reuses them when the intent fits the default window", async () => {
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
     const listPublishedEvents = vi.fn(async () => [
       eventFixture({ id: "jazz", title: "Friday Night Jazz", date: "2026-08-21T23:00:00.000Z", category: "Music" }),
       eventFixture({ id: "later", title: "Autumn Fair", date: "2026-09-12T15:00:00.000Z", category: "Community" }),
@@ -169,6 +155,7 @@ describe("POST /api/event-search", () => {
       parser,
       now: NOW,
       skipRateLimit: true,
+      generate: noModel,
     });
     const payload = await response.json();
     expect(payload.ok).toBe(true);
@@ -184,8 +171,6 @@ describe("POST /api/event-search", () => {
   });
 
   it("fetches again when the intent's dates fall outside the prefetched window", async () => {
-    delete process.env.GEMINI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
     const listPublishedEvents = vi.fn(async () => []);
     const parser = {
       async parse() {
@@ -197,6 +182,7 @@ describe("POST /api/event-search", () => {
       parser,
       now: NOW,
       skipRateLimit: true,
+      generate: noModel,
     });
     expect(listPublishedEvents).toHaveBeenCalledTimes(2);
     const second = (listPublishedEvents.mock.calls[1] as unknown as [{ from: Date }])[0];
@@ -204,22 +190,19 @@ describe("POST /api/event-search", () => {
   });
 
   it("reports the events the model was shown, not every eligible event", async () => {
-    process.env.GEMINI_API_KEY = "test-key";
     const events = Array.from({ length: 75 }, (_, index) =>
       eventFixture({ id: `e${index}`, title: `Program ${index}`, date: new Date(Date.UTC(2026, 7, 20 + (index % 20), 16)).toISOString() })
     );
-    const matcherFetch = vi.fn(async () => new Response(JSON.stringify({
-      candidates: [{ content: { parts: [{ text: JSON.stringify({ matches: [{ eventId: "e0", reason: "fits" }] }) }] } }],
-    }), { status: 200 }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "e0", reason: "fits" }], narrative: [] }));
     const response = await handleEventSearch(request({ query: "programs" }), {
       repository: { async listPublishedEvents() { return events; } },
       parser: { async parse() { return emptySearchIntent(); } },
-      matcherFetch,
+      generate,
       now: NOW,
       skipRateLimit: true,
     });
     const payload = await response.json();
-    expect(matcherFetch).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(payload.meta.candidateCount).toBe(60);
   });
 });

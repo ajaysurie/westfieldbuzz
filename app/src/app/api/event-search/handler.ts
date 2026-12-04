@@ -22,13 +22,15 @@ import type {
   EventSearchSuccess,
 } from "@/lib/search/search-contract";
 import {
+  createIntentParser,
   parseIntentResilient,
   type IntentParser,
-} from "@/lib/server/openai/event-intent-parser";
+} from "@/lib/server/event-intent-parser";
 import { createFirestoreEventRepository } from "@/lib/server/event-query/firestore-event-repository";
 import { applyPreferenceDefaults } from "@/lib/preference-defaults";
 import { validatePreferences } from "@/lib/server/account/preferences";
 import { composeNarrative } from "@/lib/server/search-narrative";
+import type { GenerateJson } from "@/lib/server/ai";
 import { matchEventsWithModel } from "@/lib/server/search-matcher";
 import {
   allowEventSearchIngress,
@@ -42,10 +44,8 @@ interface SearchDependencies {
   parser?: IntentParser;
   now?: Date;
   skipRateLimit?: boolean;
-  /** Test seam for the narrative model call. */
-  narrativeFetch?: typeof fetch;
-  /** Test seam for the matcher model call. */
-  matcherFetch?: typeof fetch;
+  /** Test seam for every model call (parser, matcher, narrative). */
+  generate?: GenerateJson;
   ingressLimiter?: (request: Request, now: Date) => Promise<boolean>;
   quotaLimiter?: (request: Request, now: Date) => Promise<boolean>;
 }
@@ -244,7 +244,7 @@ export async function handleEventSearch(
       query,
       priorIntent,
       now,
-      parser: dependencies.parser,
+      parser: dependencies.parser ?? createIntentParser(dependencies.generate),
     });
     parseMs = Date.now() - parseStartedAt;
     intent = parsed.intent;
@@ -289,7 +289,7 @@ export async function handleEventSearch(
       query,
       candidates: eligible,
       hints: { keywords: intent.keywords, categories: intent.categories },
-      ...(dependencies.matcherFetch ? { fetchImpl: dependencies.matcherFetch } : {}),
+      generate: dependencies.generate,
     });
   }
 
@@ -315,7 +315,7 @@ export async function handleEventSearch(
           query,
           intent,
           results: rankedItems,
-          ...(dependencies.narrativeFetch ? { fetchImpl: dependencies.narrativeFetch } : {}),
+          generate: dependencies.generate,
         });
   const matchMs = Date.now() - matchStartedAt;
   const response: EventSearchSuccess = {

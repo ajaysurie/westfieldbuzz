@@ -3,7 +3,8 @@ import {
   validateNarrative,
   type NarrativeSegment,
 } from "./search-narrative";
-import { fastThinkingConfig } from "@/lib/server/gemini";
+import type { JSONSchema7 } from "ai";
+import { generateJson, type GenerateJson } from "@/lib/server/ai";
 
 /**
  * Match candidates to a request with the model, not with field filters.
@@ -20,40 +21,42 @@ import { fastThinkingConfig } from "@/lib/server/gemini";
  */
 
 const MATCH_TIMEOUT_MS = 12_000;
-const DEFAULT_MODEL = "gemini-3.7-flash";
 const MAX_CANDIDATES_IN_PROMPT = 60;
 const MAX_DESCRIPTION_CHARS = 220;
 const MAX_REASON_CHARS = 140;
 const MAX_MATCHES = 50;
 
-const RESPONSE_SCHEMA = {
+const RESPONSE_SCHEMA: JSONSchema7 = {
   type: "object",
+  additionalProperties: false,
+  required: ["matches", "narrative"],
   properties: {
     matches: {
       type: "array",
       items: {
         type: "object",
+        additionalProperties: false,
+        required: ["eventId", "reason"],
         properties: {
           eventId: { type: "string" },
           reason: { type: "string" },
         },
-        required: ["eventId", "reason"],
       },
     },
     narrative: {
       type: "array",
       items: {
         type: "object",
+        additionalProperties: false,
+        required: ["text", "eventId"],
         properties: {
           text: { type: "string" },
-          eventId: { type: "string", nullable: true },
+          eventId: { type: ["string", "null"] },
         },
-        required: ["text"],
       },
     },
   },
-  required: ["matches"],
-} as const;
+};
 
 export interface EventMatch {
   event: SearchableEvent;
@@ -166,14 +169,9 @@ export async function matchEventsWithModel(input: {
   candidates: SearchableEvent[];
   /** Parsed intent terms used to choose which candidates fit in the prompt. */
   hints?: { keywords: string[]; categories: string[] };
-  fetchImpl?: typeof fetch;
-  apiKey?: string;
-  model?: string;
+  generate?: GenerateJson;
 }): Promise<ModelMatchResult | null> {
-  const apiKey = input.apiKey ?? process.env.GEMINI_API_KEY;
-  if (!apiKey || input.candidates.length === 0) return null;
-  const model = input.model ?? process.env.WESTFIELDBUZZ_LLM_MODEL ?? DEFAULT_MODEL;
-  const fetchImpl = input.fetchImpl ?? fetch;
+  if (input.candidates.length === 0) return null;
   const candidates = selectPromptCandidates(input.candidates, input.hints ?? { keywords: [], categories: [] });
 
   const prompt = [
@@ -184,37 +182,20 @@ export async function matchEventsWithModel(input: {
     "Rules:",
     "- Only return ids from the list. Never invent an event, time, price, or fact.",
     "- reason is one short clause (under 12 words) grounded in that event's own text.",
-    "- Optionally add a one-or-two sentence narrative naming the best picks. Split it into segments: each event's name is its own segment carrying that eventId, and all other words go in segments without an eventId.",
+    "- Optionally add a one-or-two sentence narrative naming the best picks (an empty list is fine). Split it into segments: each event's name is its own segment carrying that eventId, and all other words go in segments with a null eventId.",
     "",
     "CANDIDATES:",
     ...candidates.map(candidateLine),
   ].join("\n");
 
   try {
-    const response = await fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json",
-            responseSchema: RESPONSE_SCHEMA,
-            ...fastThinkingConfig(model),
-          },
-        }),
-        signal: AbortSignal.timeout(MATCH_TIMEOUT_MS),
-      }
-    );
-    if (!response.ok) return null;
-    const data = await response.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return null;
-    return parseMatchPayload(JSON.parse(raw), candidates);
+    const payload = await (input.generate ?? generateJson)({
+      prompt,
+      schema: RESPONSE_SCHEMA,
+      timeoutMs: MATCH_TIMEOUT_MS,
+      reasoning: "low",
+    });
+    return parseMatchPayload(payload, candidates);
   } catch {
     return null;
   }

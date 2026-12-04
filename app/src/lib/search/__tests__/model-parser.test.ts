@@ -1,38 +1,26 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emptySearchIntent } from "../event-intent";
-import {
-  createOpenAIIntentParser,
-  parseIntentResilient,
-} from "@/lib/server/openai/event-intent-parser";
+import { createIntentParser, parseIntentResilient } from "@/lib/server/event-intent-parser";
+import { AiUnavailableError, type GenerateJson } from "@/lib/server/ai";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
-const originalKey = process.env.OPENAI_API_KEY;
 
-afterEach(() => {
-  if (originalKey == null) delete process.env.OPENAI_API_KEY;
-  else process.env.OPENAI_API_KEY = originalKey;
-});
-describe("OpenAI event intent parser", () => {
-  it("uses strict Responses output without storage and accepts validated JSON", async () => {
-    process.env.OPENAI_API_KEY = "test-secret";
+describe("event intent parser", () => {
+  it("asks for the strict intent schema at minimal reasoning and accepts validated JSON", async () => {
     const intent = emptySearchIntent();
     intent.categories = ["Music"];
-    const fetcher = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      expect(body.model).toBe("gpt-5.6-luna");
-      expect(body.store).toBe(false);
-      expect(body.text.format.strict).toBe(true);
-      expect(String(init?.headers && (init.headers as Record<string, string>).Authorization)).toContain("test-secret");
-      return new Response(JSON.stringify({ output_text: JSON.stringify(intent) }), { status: 200 });
-    });
-    const parsed = await createOpenAIIntentParser(fetcher as typeof fetch).parse({ query: "music", priorIntent: null, now: NOW });
+    const generate = vi.fn<GenerateJson>(async () => intent);
+    const parsed = await createIntentParser(generate).parse({ query: "music", priorIntent: null, now: NOW });
     expect(parsed.categories).toEqual(["Music"]);
-    expect(fetcher).toHaveBeenCalledOnce();
+    const call = generate.mock.calls[0]![0];
+    expect(call.reasoning).toBe("minimal");
+    expect(call.prompt).toContain("music");
+    expect(call.system).toContain(NOW.toISOString());
+    expect(call.schema).toMatchObject({ type: "object", additionalProperties: false });
   });
 
   it("falls back on invalid model output", async () => {
-    process.env.OPENAI_API_KEY = "test-secret";
-    const parser = createOpenAIIntentParser(async () => new Response(JSON.stringify({ output_text: "not json" }), { status: 200 }));
+    const parser = createIntentParser(async () => "not an intent");
     const parsed = await parseIntentResilient({ query: "music Friday night", priorIntent: null, now: NOW, parser });
     expect(parsed.fallbackUsed).toBe(true);
     expect(parsed.parserWarning).toBe("model-invalid");
@@ -40,9 +28,8 @@ describe("OpenAI event intent parser", () => {
   });
 
   it("falls back when the model times out", async () => {
-    process.env.OPENAI_API_KEY = "test-secret";
-    const parser = createOpenAIIntentParser(async () => {
-      throw new DOMException("Timed out", "AbortError");
+    const parser = createIntentParser(async () => {
+      throw new DOMException("Timed out", "TimeoutError");
     });
     const parsed = await parseIntentResilient({ query: "free Saturday", priorIntent: null, now: NOW, parser });
     expect(parsed.fallbackUsed).toBe(true);
@@ -50,9 +37,9 @@ describe("OpenAI event intent parser", () => {
     expect(parsed.intent.budget?.freeOnly).toBe(true);
   });
 
-  it("is useful with no API key", async () => {
-    delete process.env.OPENAI_API_KEY;
-    const parsed = await parseIntentResilient({ query: "not sports Sunday", priorIntent: null, now: NOW });
+  it("is useful when the AI Gateway is not configured", async () => {
+    const parser = createIntentParser(async () => { throw new AiUnavailableError(); });
+    const parsed = await parseIntentResilient({ query: "not sports Sunday", priorIntent: null, now: NOW, parser });
     expect(parsed.fallbackUsed).toBe(true);
     expect(parsed.parserWarning).toBe("model-unavailable");
     expect(parsed.intent.exclusions.categories).toContain("Sports & Recreation");

@@ -1220,7 +1220,6 @@ export async function fetchSourceEvents(input: {
       source,
       pageText: page.text,
       window,
-      fetchImpl,
     });
     // Every extracted event must cite the post URL it came from (enforced in
     // the extractor). Multiple events can share a post, so the stable key

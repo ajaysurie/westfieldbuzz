@@ -1,5 +1,7 @@
 import { parseSourceDateTime } from "./time";
 import { mapCategory } from "./source-registry";
+import type { JSONSchema7 } from "ai";
+import { describeAiError, generateJson, type GenerateJson } from "../ai";
 import type { EventSourcePolicy, SourceObservation } from "./types";
 
 /**
@@ -25,30 +27,33 @@ import type { EventSourcePolicy, SourceObservation } from "./types";
 /** Page text beyond this is dropped: bounds cost and prompt-injection surface. */
 const MAX_PAGE_CHARS = 30_000;
 
-const DEFAULT_MODEL = "gemini-3.7-flash";
+/** Reading a long page (or searching) takes a while; the cron route allows 60s. */
+const EXTRACTION_TIMEOUT_MS = 40_000;
 
-const RESPONSE_SCHEMA = {
+const RESPONSE_SCHEMA: JSONSchema7 = {
   type: "object",
+  additionalProperties: false,
+  required: ["events"],
   properties: {
     events: {
       type: "array",
       items: {
         type: "object",
+        additionalProperties: false,
+        required: ["title", "description", "startIso", "endIso", "locationText", "eventUrl", "cancelled"],
         properties: {
           title: { type: "string" },
           description: { type: "string" },
           startIso: { type: "string", description: "ISO 8601 start, America/New_York local time" },
-          endIso: { type: "string", nullable: true },
+          endIso: { type: ["string", "null"] },
           locationText: { type: "string", description: "Location exactly as the page states it" },
-          eventUrl: { type: "string", nullable: true, description: "Absolute URL from the page content, or null" },
+          eventUrl: { type: ["string", "null"], description: "Absolute URL from the page content, or null" },
           cancelled: { type: "boolean" },
         },
-        required: ["title", "startIso", "locationText"],
       },
     },
   },
-  required: ["events"],
-} as const;
+};
 
 /**
  * One broad query misses what a promoter markets under its own name: the first
@@ -127,17 +132,9 @@ export async function extractEventsWithLlm(input: {
   source: EventSourcePolicy;
   pageText: string;
   window: { from: Date; to: Date; fromLocalDate: string; toLocalDate: string };
-  fetchImpl?: typeof fetch;
-  apiKey?: string;
-  model?: string;
+  generate?: GenerateJson;
 }): Promise<LlmExtractionResult> {
-  const apiKey = input.apiKey ?? process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return { events: [], errors: ["GEMINI_API_KEY is not configured; llm-extract source skipped"], warnings: [] };
-  }
-  const key: string = apiKey;
-  const model = input.model ?? process.env.WESTFIELDBUZZ_LLM_MODEL ?? DEFAULT_MODEL;
-  const fetchImpl = input.fetchImpl ?? fetch;
+  const generate = input.generate ?? generateJson;
   const searchMode = input.source.type === "llm-search";
   const socialMode = input.source.type === "instagram-profile";
   const text = input.pageText.slice(0, MAX_PAGE_CHARS);
@@ -173,37 +170,16 @@ export async function extractEventsWithLlm(input: {
   async function runPrompt(userPrompt: string): Promise<LlmExtractionResult> {
   let payload: unknown;
   try {
-    const response = await fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: userPrompt }] }],
-          // Search grounding turns "just ask an LLM what's on" into a source the
-          // pipeline can verify, instead of a chat answer nobody can audit.
-          ...(searchMode ? { tools: [{ google_search: {} }] } : {}),
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: "application/json",
-            responseSchema: RESPONSE_SCHEMA,
-          },
-        }),
-        signal: AbortSignal.timeout(30_000),
-      }
-    );
-    if (!response.ok) {
-      const body = (await response.text()).slice(0, 200);
-      return { events: [], errors: [`LLM extraction failed: HTTP ${response.status} ${body}`], warnings: [] };
-    }
-    const data = await response.json() as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return { events: [], errors: ["LLM extraction returned no content"], warnings: [] };
-    payload = JSON.parse(raw);
+    payload = await generate({
+      prompt: userPrompt,
+      schema: RESPONSE_SCHEMA,
+      timeoutMs: EXTRACTION_TIMEOUT_MS,
+      // Search turns "just ask an LLM what's on" into a source the pipeline can
+      // verify (every event must cite a page), instead of an unauditable answer.
+      webSearch: searchMode,
+    });
   } catch (error) {
-    return { events: [], errors: [`LLM extraction failed: ${error instanceof Error ? error.message : String(error)}`], warnings: [] };
+    return { events: [], errors: [`LLM extraction failed: ${describeAiError(error)}`], warnings: [] };
   }
 
   const result = validateExtraction(input.source, payload, input.window);

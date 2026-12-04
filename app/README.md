@@ -36,12 +36,15 @@ Required server configuration: `CRON_SECRET`, `EMAIL_TOKEN_SECRET`,
 `NEXT_PUBLIC_FIRESTORE_DB`), and Firebase Admin credentials (`FIREBASE_PROJECT_ID`,
 `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) or application-default credentials.
 Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_WEBHOOK_SECRET` before enabling
-Friday delivery or webhook processing. Set `OPENAI_API_KEY` only to enable model-backed
-natural-language interpretation; the structured search endpoint otherwise returns a
-controlled unavailable response. Set `GEMINI_API_KEY` to enable the `llm-extract`
-ingestion sources (Patch, TAPinto); without it those sources skip with a clear error
-and every feed-based source still runs. `WESTFIELDBUZZ_LLM_MODEL` overrides the
-default extraction model (`gemini-3.7-flash`).
+Friday delivery or webhook processing.
+
+Every model call (search interpretation, matching, and summaries; the `llm-extract`,
+`llm-search`, and Instagram ingestion sources) goes through Vercel AI Gateway in
+`src/lib/server/ai.ts`. On Vercel it authenticates with the deployment's OIDC token and
+bills the Vercel account, so no provider key is needed. Locally, set `AI_GATEWAY_API_KEY`
+or run `vercel env pull`; without either, search falls back to deterministic parsing and
+ranking, and LLM sources skip with a clear error while feed-based sources still run.
+`WESTFIELDBUZZ_AI_MODEL` overrides the default model (`openai/gpt-6-luna`).
 
 The independent freshness watchdog is scheduled separately from ingestion and is
 default-off via `WESTFIELDBUZZ_ENABLE_FRESHNESS_WATCHDOG`. It records durable overdue
