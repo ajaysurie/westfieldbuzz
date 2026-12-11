@@ -3,11 +3,11 @@ import { emptySearchIntent } from "../event-intent";
 import { handleEventSearch } from "@/app/api/event-search/handler";
 import type { EventRepository } from "../event-retrieval";
 import { eventFixture } from "./test-events";
-import { AiUnavailableError, type GenerateJson } from "@/lib/server/ai";
+import type { GenerateJson } from "@/lib/server/ai";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
 /** No AI Gateway: every model call fails the way an unconfigured deploy does. */
-const noModel: GenerateJson = async () => { throw new AiUnavailableError(); };
+const noModel: GenerateJson = async () => { throw new Error("AI Gateway authentication failed"); };
 
 function request(body: unknown): Request {
   return new Request("http://localhost/api/event-search", {

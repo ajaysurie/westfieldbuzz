@@ -11,10 +11,11 @@ import {
 
 /**
  * The one way this app calls a language model: Vercel AI Gateway, structured
- * JSON out. On Vercel the gateway authenticates with the deployment's OIDC
- * token and bills the Vercel account, so there is no provider key to manage.
- * Locally, set AI_GATEWAY_API_KEY (or run `vercel env pull`); without either,
- * calls fail fast with AiUnavailableError and every caller degrades.
+ * JSON out. On Vercel the gateway authenticates via the deployment's OIDC
+ * request header resolved by the AI SDK, or AI_GATEWAY_API_KEY locally. When
+ * OPENAI_API_KEY is set and an openai/* model is selected, it is passed via
+ * request-scoped Gateway BYOK so calls route through Vercel AI Gateway while
+ * billing the self-serve OpenAI account with zero markup.
  *
  * Callers validate the returned value themselves; this only promises it
  * parsed against the schema. Errors and timeouts throw.
@@ -36,36 +37,45 @@ export interface GenerateJsonInput {
 
 export type GenerateJson = (input: GenerateJsonInput) => Promise<unknown>;
 
-export class AiUnavailableError extends Error {
-  constructor() {
-    super("AI Gateway is not configured (no AI_GATEWAY_API_KEY and not running on Vercel)");
-    this.name = "AiUnavailableError";
-  }
-}
-
 export function aiModel(): string {
   return process.env.WESTFIELDBUZZ_AI_MODEL || DEFAULT_AI_MODEL;
 }
 
-function gatewayConfigured(): boolean {
-  return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL);
+function gatewayByokOptions(model: string) {
+  const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!openaiKey || !model.startsWith("openai/")) return undefined;
+  return {
+    gateway: {
+      byok: {
+        openai: [{ apiKey: openaiKey }],
+      },
+    },
+  };
 }
 
 export const generateJson: GenerateJson = async (input) => {
-  if (!gatewayConfigured()) throw new AiUnavailableError();
-  const { output } = await generateText({
-    model: aiModel(),
-    system: input.system,
-    prompt: input.prompt,
-    output: Output.object({ schema: jsonSchema(input.schema) }),
-    ...(input.webSearch
-      ? { tools: { web_search: gateway.tools.perplexitySearch() }, stopWhen: isStepCount(6) }
-      : {}),
-    ...(input.reasoning ? { reasoning: input.reasoning } : {}),
-    abortSignal: AbortSignal.timeout(input.timeoutMs),
-    maxRetries: 1,
-  });
-  return output;
+  const model = aiModel();
+  const providerOptions = gatewayByokOptions(model);
+  try {
+    const { output } = await generateText({
+      model,
+      system: input.system,
+      prompt: input.prompt,
+      output: Output.object({ schema: jsonSchema(input.schema) }),
+      ...(input.webSearch
+        ? { tools: { web_search: gateway.tools.perplexitySearch() }, stopWhen: isStepCount(6) }
+        : {}),
+      ...(input.reasoning ? { reasoning: input.reasoning } : {}),
+      ...(providerOptions ? { providerOptions } : {}),
+      abortSignal: AbortSignal.timeout(input.timeoutMs),
+      maxRetries: 1,
+    });
+    return output;
+  } catch (error) {
+    // Callers turn failures into quiet fallbacks, so this is the one place the cause is visible.
+    console.warn(`[ai] ${model} call failed: ${describeAiError(error)}`);
+    throw error;
+  }
 };
 
 /** True when the error is our own timeout firing. */
@@ -83,5 +93,6 @@ export function isInvalidOutput(error: unknown): boolean {
 /** A short, log-safe description of a failed call. */
 export function describeAiError(error: unknown): string {
   if (isTimeout(error)) return "timed out";
-  return error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200);
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/sk-[A-Za-z0-9_-]+/g, "[redacted]").slice(0, 200);
 }
