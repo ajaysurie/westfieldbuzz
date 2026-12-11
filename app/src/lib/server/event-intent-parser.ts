@@ -10,7 +10,7 @@ import {
 } from "@/lib/search/event-intent";
 import { EVENT_CATEGORIES } from "@/lib/events/types";
 import type { JSONSchema7 } from "ai";
-import { AiUnavailableError, generateJson, isInvalidOutput, isTimeout, type GenerateJson } from "@/lib/server/ai";
+import { generateJson, isInvalidOutput, isTimeout, type GenerateJson } from "@/lib/server/ai";
 
 // The parser sits in front of every search, so it gets a tight budget and the
 // lowest reasoning level; on timeout the deterministic parser takes over.
@@ -132,11 +132,10 @@ export function createIntentParser(generate: GenerateJson = generateJson): Inten
           prompt: JSON.stringify({ query, priorIntent }),
           schema: jsonSchema(),
           timeoutMs: PARSE_TIMEOUT_MS,
-          reasoning: "minimal",
+          reasoning: "none",
         });
       } catch (error) {
         if (isTimeout(error)) throw new IntentParserError("model-timeout");
-        if (error instanceof AiUnavailableError) throw new IntentParserError("model-unavailable");
         // A response that does not fit the schema is invalid output, not an outage.
         if (isInvalidOutput(error)) throw new IntentParserError("model-invalid");
         throw new IntentParserError("model-unavailable");
