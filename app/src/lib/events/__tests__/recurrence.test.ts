@@ -34,8 +34,8 @@ describe("detectWeeklyRecurrence", () => {
   it("names the other days instead of claiming weekly when weekdays differ", () => {
     // A Saturday and Sunday fair is not a weekly event.
     const labels = detectWeeklyRecurrence([
-      { id: "sat", title: "Holiday Vendor Fair", location: "Great Awakening", date: new Date("2026-12-12T17:00:00Z") },
-      { id: "sun", title: "Holiday Vendor Fair", location: "Great Awakening", date: new Date("2026-12-13T17:00:00Z") },
+      { id: "sat", title: "Holiday Vendor Fair", location: "Mindowaskin Park", date: new Date("2026-12-12T17:00:00Z") },
+      { id: "sun", title: "Holiday Vendor Fair", location: "Mindowaskin Park", date: new Date("2026-12-13T17:00:00Z") },
     ]);
     expect(labels.get("sat")).toBe("Also Sunday");
     expect(labels.get("sun")).toBe("Also Saturday");
