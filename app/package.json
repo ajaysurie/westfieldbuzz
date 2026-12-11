@@ -16,9 +16,10 @@
     "normalize-legacy-events": "tsx scripts/normalize-legacy-events.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai": "^4.0.133",
     "@react-email/render": "^2.1.0",
     "@vercel/analytics": "^1.6.1",
-    "ai": "^7.0.188",
+    "ai": "^7.1.4",
     "firebase": "^12.10.0",
     "fuse.js": "^7.1.0",
     "next": "^16.3.1",
