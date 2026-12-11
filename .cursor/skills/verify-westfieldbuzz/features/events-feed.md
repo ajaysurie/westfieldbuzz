@@ -21,7 +21,7 @@ Use `helpers/drive.mjs --feature homepage-this-week` and `--feature events-calen
 Smoke canary (deployments you believe should have inventory):
 
 ```bash
-cd app && E2E_BASE_URL="$VERIFY_BASE_URL" npx playwright test e2e/smoke.spec.ts -g "agenda shows at least one verified event"
+cd app && E2E_BASE_URL="$VERIFY_BASE_URL" npx playwright test e2e/smoke.spec.ts -g "agenda shows at least one current event"
 ```
 
 If that fails and `drive.mjs` says `empty`, report empty feed. Do not enable `WESTFIELDBUZZ_ENABLE_INGEST` or call ingest with `CRON_SECRET` to "make the test pass."

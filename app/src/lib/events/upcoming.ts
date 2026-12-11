@@ -6,8 +6,9 @@
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** How long an event with no end time is assumed to run. */
-const DEFAULT_RUN_MS = 3 * HOUR_MS;
+/** How long an event with no end time is assumed to run; long enough for a
+ * noon-to-4 fair whose listing gives only the start. */
+const DEFAULT_RUN_MS = 5 * HOUR_MS;
 
 const EASTERN_CLOCK = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York",

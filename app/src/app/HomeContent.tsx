@@ -52,7 +52,6 @@ function hydrateEvent(event: SerializedHomeEvent): Event {
   };
 }
 
-function startOfToday() { const date = new Date(); date.setHours(0, 0, 0, 0); return date; }
 function eventDate(event: Event) { return event.date.toDate(); }
 function dateHeading(key: string) {
   return new Date(`${key}T12:00:00-04:00`).toLocaleDateString("en-US", {
@@ -65,7 +64,12 @@ const SEARCH_STARTERS = ["Rainy-day ideas for kids", "Free this weekend", "A low
 /** Events shown per day before "Show more", so the week stays glanceable. */
 const DAY_PREVIEW = 5;
 
-export default function HomeContent({ initialEvents }: { initialEvents: SerializedHomeEvent[] }) {
+export default function HomeContent({ initialEvents, weekLabel, weatherRange }: {
+  initialEvents: SerializedHomeEvent[];
+  /** Today in Eastern time, from the server, so the server and browser agree. */
+  weekLabel: string;
+  weatherRange: { startKey: string; endKey: string };
+}) {
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
   const events = useMemo(() => initialEvents.map(hydrateEvent), [initialEvents]);
@@ -100,9 +104,6 @@ export default function HomeContent({ initialEvents }: { initialEvents: Serializ
     }))),
     [events]
   );
-  const weekLabel = startOfToday().toLocaleDateString("en-US", {
-    timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric",
-  });
 
   return <>
     <section className="home-hero"><div className="home-shell">
@@ -122,7 +123,7 @@ export default function HomeContent({ initialEvents }: { initialEvents: Serializ
       {filterOptions.length > 1 && <div className="category-filters" role="group" aria-label="Filter this week">
         {filterOptions.map((option) => <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.label}</button>)}
       </div>}
-      <WeatherBanner startKey={localDateKey(startOfToday())} endKey={localDateKey(new Date(startOfToday().getTime() + 6 * 86400000))} />
+      <WeatherBanner startKey={weatherRange.startKey} endKey={weatherRange.endKey} />
       {weekGroups.length === 0 ? <div className="state-panel"><span className="state-panel__mark" aria-hidden="true">◇</span>
         <h3>{filter === "all" ? "No events listed this week" : "Nothing matches this filter this week"}</h3><p>See the full calendar for events later this month.</p><Link href="/events">Browse the calendar</Link></div>
       : <div className="agenda-groups">{weekGroups.map(([date, dayEvents]) => {

@@ -14,7 +14,6 @@ export default async function UnsubscribePage({
   const { token = "" } = await searchParams;
   return (
     <div className="notice-page">
-      <p className="eyebrow">Friday email</p>
       <UnsubscribeForm token={token} />
     </div>
   );

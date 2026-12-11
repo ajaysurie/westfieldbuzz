@@ -19,10 +19,11 @@ describe("hasEnded", () => {
     }, lateThursday)).toBe(false);
   });
 
-  it("gives an event with no end time three hours", () => {
-    const eightPm = new Date("2026-12-11T01:00:00Z");
-    expect(hasEnded({ date: eightPm, endDate: null }, new Date("2026-12-11T03:59:00Z"))).toBe(false);
-    expect(hasEnded({ date: eightPm, endDate: null }, new Date("2026-12-11T04:00:00Z"))).toBe(true);
+  it("gives an event with no end time five hours", () => {
+    // Saturday noon fair whose listing gives only the start; it runs to 4 PM.
+    const noon = new Date("2026-12-12T17:00:00Z");
+    expect(hasEnded({ date: noon, endDate: null }, new Date("2026-12-12T21:30:00Z"))).toBe(false);
+    expect(hasEnded({ date: noon, endDate: null }, new Date("2026-12-12T22:00:00Z"))).toBe(true);
   });
 
   it("treats an end time at or before the start as missing", () => {

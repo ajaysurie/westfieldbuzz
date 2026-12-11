@@ -8,7 +8,7 @@ export const SELECTORS = {
   brand: 'nav[aria-label="Primary navigation"] a.site-nav__brand',
   navThisWeek: 'nav[aria-label="Primary navigation"] a[href="/"]',
   navCalendar: 'nav[aria-label="Primary navigation"] a[href="/events"]',
-  navFridayList: 'nav[aria-label="Primary navigation"] a[href="/#friday-list"]',
+  navFridayList: 'nav[aria-label="Primary navigation"] a.site-nav__cta[href="/subscribe"]',
   mobileMenu: 'button[aria-label="Toggle navigation menu"]',
   homeSearch: "#home-search",
   homeSearchForm: "form.event-search-form",

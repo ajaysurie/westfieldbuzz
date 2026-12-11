@@ -34,7 +34,6 @@ export default async function SubscriptionConfirmedPage({
         </svg>
       </span>
       <h1>You&apos;re on the list.</h1>
-      <p>Your first email arrives Friday morning.</p>
       <dl className="notice-page__facts">
         {FRIDAY_EXPECTATIONS.map((item) => (
           <div key={item.label}>

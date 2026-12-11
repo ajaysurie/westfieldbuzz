@@ -3,6 +3,7 @@ import {
   cleanDescription,
   cleanLocation,
   cleanTitle,
+  clipAtWord,
   formatTimeRange,
   townSuffix,
 } from "@/lib/events/display-text";
@@ -61,9 +62,25 @@ describe("cleanTitle", () => {
     expect(cleanTitle("LIVE AT THE UCPAC WITH A DJ")).toBe("Live at the UCPAC with a DJ");
   });
 
+  it("keeps letters after digits in the same word", () => {
+    expect(cleanTitle("FILM SOCIETY: 35MM PRINT OF A 1970S CLASSIC")).toBe("Film Society: 35mm Print of a 1970s Classic");
+    expect(cleanTitle("4TH ANNUAL HOLIDAY STROLL")).toBe("4th Annual Holiday Stroll");
+  });
+
   it("leaves mixed-case and short titles alone", () => {
     expect(cleanTitle("THE VAN PELT record release show w/ Quiz Show")).toBe("THE VAN PELT record release show w/ Quiz Show");
     expect(cleanTitle("YMCA 5K")).toBe("YMCA 5K");
+  });
+});
+
+describe("clipAtWord", () => {
+  it("leaves short text alone", () => {
+    expect(clipAtWord("Live jazz downtown", 40)).toBe("Live jazz downtown");
+  });
+
+  it("cuts at a word boundary and adds an ellipsis", () => {
+    expect(clipAtWord("Join us for a festive afternoon of carols, cocoa, and crafts", 40))
+      .toBe("Join us for a festive afternoon of…");
   });
 });
 

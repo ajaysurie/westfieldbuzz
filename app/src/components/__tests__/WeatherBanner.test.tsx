@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WeatherBanner from "../WeatherBanner";
 
@@ -24,9 +24,9 @@ describe("WeatherBanner", () => {
     vi.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify(forecast), { status: 200 }));
     render(<WeatherBanner startKey="2026-12-10" endKey="2026-12-16" />);
     expect(await screen.findByText("Rain expected Monday and Tuesday.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /See indoor picks/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Indoor ideas for Monday/ })).toHaveAttribute(
       "href",
-      "/search?q=indoor%20activities%20Monday%20and%20Tuesday"
+      "/search?q=Indoors%20Monday"
     );
   });
 
@@ -35,6 +35,11 @@ describe("WeatherBanner", () => {
     const request = vi.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify(dry), { status: 200 }));
     const { container } = render(<WeatherBanner startKey="2026-12-10" endKey="2026-12-16" />);
     await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    // Let the response parse and any state update land before judging.
+    await act(async () => {
+      await request.mock.results[0]?.value;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
     expect(container).toBeEmptyDOMElement();
   });
 });

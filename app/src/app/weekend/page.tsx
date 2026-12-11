@@ -32,6 +32,7 @@ export default function WeekendPage() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [weekendOver, setWeekendOver] = useState(false);
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
 
@@ -41,10 +42,12 @@ export default function WeekendPage() {
     try {
       const now = new Date();
       const listed = await getPublicEvents({ from: window.from, to: window.to, limit: 80 });
-      setEvents(listed.filter((event) => !hasEnded({
+      const upcoming = listed.filter((event) => !hasEnded({
         date: toDate(event),
         endDate: event.endDate?.toDate?.() ?? null,
-      }, now)));
+      }, now));
+      setEvents(upcoming);
+      setWeekendOver(listed.length > 0 && upcoming.length === 0);
     } catch {
       setError(true);
     } finally {
@@ -111,8 +114,8 @@ export default function WeekendPage() {
           ) : dayGroups.length === 0 ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
-              <h3>Nothing listed for this weekend yet</h3>
-              <p>Events usually show up a few weeks ahead. The calendar goes further out.</p>
+              <h3>{weekendOver ? "That's a wrap for this weekend" : "Nothing listed for this weekend yet"}</h3>
+              <p>{weekendOver ? "Next week's events are already on the calendar." : "Events usually show up a few weeks ahead. The calendar goes further out."}</p>
               <Link href="/events">Open the calendar</Link>
             </div>
           ) : (

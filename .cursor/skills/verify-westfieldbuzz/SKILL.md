@@ -14,6 +14,8 @@ Read this file cold. Invoke the helpers by path. Do not invent a second browser 
 Primary (what a visitor actually uses without an account):
 
 - `/` this-week agenda, `#home-search`, `#friday-list` signup
+- `/weekend` Friday-to-Sunday agenda
+- `/subscribe` Friday email page (nav **Get the list**)
 - `/events` agenda (default) and `/events?view=calendar`
 - `/events/[id]` event detail
 - `/search` sentence search (`#event-search`)
@@ -21,7 +23,6 @@ Primary (what a visitor actually uses without an account):
 
 Rest (reachable, not primary nav — `Nav.tsx` is This week / Weekend / Calendar / Get the list):
 
-- `/weekend` Friday-to-Sunday agenda, `/subscribe` Friday email page
 - `/feedback` suggest an event or a fix, `/sources`, `/agents`
 - `/login` Google + email-link (`Save your Westfield Buzz`)
 - `/account`, `/admin`, `/admin/events`, `/admin/sources`, `/admin/subscribers`, `/admin/feedback` (gated)

@@ -41,12 +41,6 @@ function onlyRepeatsTitle(description: string, title: string): boolean {
   return body.length > 0 && flatten(title).startsWith(body);
 }
 
-function mapsUrl(event: Event) {
-  const destination = [event.location, event.town || "Westfield", "NJ"]
-    .filter(Boolean)
-    .join(", ");
-  return `https://maps.google.com/?q=${encodeURIComponent(destination)}`;
-}
 
 interface EventCardProps {
   event: Event;
@@ -109,11 +103,8 @@ export default function EventCard({ event, dark = false, recurrenceLabel, saved 
 
   return (
     <article className={`event-card${dark ? " event-card--dark" : ""}`}>
-      <Link
-        href={`/events/${encodeURIComponent(event.id)}`}
-        className="event-card__art"
-        aria-label={`View ${event.title}`}
-      >
+      {/* The title link stretches over the whole card, so the art is decoration. */}
+      <div className="event-card__art" aria-hidden="true">
         <EventArt
           src={photo}
           tile={{
@@ -122,7 +113,7 @@ export default function EventCard({ event, dark = false, recurrenceLabel, saved 
             text: categoryColors.text,
           }}
         />
-      </Link>
+      </div>
       <div className="event-card__body">
         <div className="event-card__topline">
           <span className="event-card__chips">
@@ -145,12 +136,7 @@ export default function EventCard({ event, dark = false, recurrenceLabel, saved 
           {event.title}
         </Link>
         <p className="event-card__when">{when}</p>
-        <p className="event-card__where">
-          <a href={mapsUrl(event)} target="_blank" rel="noopener noreferrer">
-            {event.location}
-          </a>
-          {town ? ` · ${town}` : ""}
-        </p>
+        <p className="event-card__where">{town ? `${event.location} · ${town}` : event.location}</p>
         {event.description && !onlyRepeatsTitle(event.description, event.title) && (
           <p className="event-card__description">{event.description}</p>
         )}

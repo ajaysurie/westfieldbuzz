@@ -48,5 +48,15 @@ export default async function Home() {
       ? { lastVerifiedAt: event.lastVerifiedAt.toDate().toISOString() }
       : {}),
   }));
-  return <HomeContent initialEvents={initialEvents} />;
+  // Formatted here in Eastern time, once: the server runs in UTC, so a
+  // label from a server-local midnight read as yesterday until 7 PM Eastern
+  // and failed hydration in the browser.
+  const weekLabel = now.toLocaleDateString("en-US", {
+    timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric",
+  });
+  const easternKey = (date: Date) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(date);
+  const weatherRange = { startKey: easternKey(now), endKey: easternKey(new Date(now.getTime() + 6 * 86_400_000)) };
+  return <HomeContent initialEvents={initialEvents} weekLabel={weekLabel} weatherRange={weatherRange} />;
 }

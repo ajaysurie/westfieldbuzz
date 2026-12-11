@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 
 export function ConfirmSubscription({ token }: { token: string }) {
   const router = useRouter();
-  const [state, setState] = useState<"ready" | "working" | "error">(
-    token ? "ready" : "error"
+  const [state, setState] = useState<"ready" | "working" | "invalid" | "unavailable">(
+    token ? "ready" : "invalid"
   );
 
   async function confirm() {
@@ -19,14 +19,17 @@ export function ConfirmSubscription({ token }: { token: string }) {
         body: JSON.stringify({ token }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok || !body.ok) throw new Error("Confirmation failed");
-      router.replace(`/subscribe/confirmed?status=${encodeURIComponent(body.status)}`);
+      if (response.ok && body.ok) {
+        router.replace(`/subscribe/confirmed?status=${encodeURIComponent(body.status)}`);
+        return;
+      }
+      setState(response.status >= 500 ? "unavailable" : "invalid");
     } catch {
-      setState("error");
+      setState("unavailable");
     }
   }
 
-  if (state === "error") {
+  if (state === "invalid") {
     return (
       <>
         <h1>That link didn&apos;t work.</h1>
@@ -36,12 +39,22 @@ export function ConfirmSubscription({ token }: { token: string }) {
     );
   }
 
+  if (state === "unavailable") {
+    return (
+      <>
+        <h1>That didn&apos;t go through.</h1>
+        <p>Your link still works. Try again in a moment.</p>
+        <button className="btn btn-primary" type="button" onClick={confirm}>Try again</button>
+      </>
+    );
+  }
+
   return (
     <>
-      <h1>Confirm your Friday email</h1>
-      <p>One short list of local events, every Friday morning.</p>
+      <h1>Confirm your Friday list</h1>
+      <p>A short list of local events, in your inbox every Friday morning.</p>
       <button className="btn btn-primary" type="button" onClick={confirm} disabled={state === "working"}>
-        {state === "working" ? "Confirming…" : "Confirm my Friday list"}
+        {state === "working" ? "Confirming…" : "Yes, confirm"}
       </button>
     </>
   );

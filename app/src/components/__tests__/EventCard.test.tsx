@@ -30,11 +30,12 @@ const event = (overrides: Partial<Event> = {}): Event => ({
 });
 
 describe("EventCard", () => {
-  it("links the title and image to the canonical event route", () => {
+  it("is one link to the canonical event route", () => {
     render(<EventCard event={event()} />);
-    const links = screen.getAllByRole("link", { name: /Downtown Jazz Night|View Downtown Jazz Night/ });
-    expect(links).toHaveLength(2);
-    expect(links.every((link) => link.getAttribute("href") === "/events/evt-1")).toBe(true);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/events/evt-1");
+    expect(links[0]).toHaveTextContent("Downtown Jazz Night");
   });
 
   it("renders source-backed date, venue, category, and description", () => {
@@ -92,8 +93,8 @@ describe("EventCard", () => {
   });
 
   it("does not repeat the town when the venue already names it", () => {
-    render(<EventCard event={event({ location: "270 East Broad Street Westfield NJ 07090" })} />);
-    expect(screen.getByText("270 East Broad Street Westfield NJ 07090").parentElement?.textContent)
+    const { container } = render(<EventCard event={event({ location: "270 East Broad Street Westfield NJ 07090" })} />);
+    expect(container.querySelector(".event-card__where")?.textContent)
       .toBe("270 East Broad Street Westfield NJ 07090");
   });
 });

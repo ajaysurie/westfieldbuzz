@@ -61,6 +61,14 @@ export function cleanLocation(value: string | null | undefined): string {
     .trim();
 }
 
+/** Shorten text to at most `max` characters at a word boundary, with an ellipsis. */
+export function clipAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:.\-–—]+$/, "")}…`;
+}
+
 /** The town suffix to show after a venue, or "" when the venue already names it. */
 export function townSuffix(location: string, town: string | null | undefined): string {
   const trimmedTown = town?.trim() ?? "";
@@ -84,7 +92,8 @@ function titleCaseWord(word: string, first: boolean): string {
   if (!first && KEEP_LOWER.has(lower)) return lower;
   // Capitalize the first letter of each alphabetic run after punctuation that
   // starts a new word ("...i'm" stays "...I'm", "rock-n-roll" → "Rock-N-Roll").
-  return lower.replace(/(^|[^a-z'’])([a-z])/g, (_m, before: string, letter: string) => before + letter.toUpperCase());
+  // A letter after a digit continues the word: "35mm", "1970s", "4th".
+  return lower.replace(/(^|[^a-z0-9'’])([a-z])/g, (_m, before: string, letter: string) => before + letter.toUpperCase());
 }
 
 /** Convert shouted ALL-CAPS titles to title case; leave mixed-case titles alone. */

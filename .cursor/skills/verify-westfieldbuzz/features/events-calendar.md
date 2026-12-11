@@ -6,7 +6,7 @@
 
 - View switch `div.view-switch[role="group"][aria-label="Event view"]`: buttons **Agenda** and **Calendar** (`aria-pressed`).
 - Date nav in `section[aria-label="Calendar controls"]`: previous/next (`aria-label` Previous day / Next day in agenda view, Previous month or day / Next month or day in calendar view), **Today**.
-- `section[aria-label="Next seven days"]` day buttons (`aria-pressed`, counts like `3 events` or `No events`; counts ignore the active category filter).
+- `section[aria-label="Next seven days"]` day buttons (`aria-pressed`, counts like `3 events`, blank while loading or when the loaded range has none for that day; counts ignore the active category filter).
 - Category filters `section[aria-label="Filter by category"]`: **All events** plus `EVENT_CATEGORIES` buttons. Rendered only after loading finishes — asserting it during the load window flakes.
 - Month widget `section.event-calendar[aria-label="Month calendar"]`: **Previous month** / **Next month** / a second **Today**, day cells `aria-label` like `March 2, has events, today`.
 - Results `section[aria-labelledby="events-results-heading"]` with a `{N} shown` counter. Loading (`Loading events`) / error (`The calendar didn't load` + `Try again`) / `Nothing listed yet` / filter empty / `article.event-card` groups.
@@ -22,9 +22,9 @@ Click **Calendar** in primary nav (`a[href="/events"]`). From home, **Full calen
 VERIFY_BASE_URL="$VERIFY_BASE_URL" node .cursor/skills/verify-westfieldbuzz/helpers/drive.mjs --feature events-calendar
 ```
 
-Smoke: `npx playwright test e2e/smoke.spec.ts -g "/events renders"` and `-g "agenda shows at least one verified event"` (the latter **fails** on a legitimately empty inventory — use `drive.mjs` to record `empty` without treating it as a harness bug).
+Smoke: `npx playwright test e2e/smoke.spec.ts -g "/events renders"` and `-g "agenda shows at least one current event"` (the latter **fails** on a legitimately empty inventory — use `drive.mjs` to record `empty` without treating it as a harness bug).
 
-Recipe: `goto /events` → heading `/Plan what's next/i` → `getByRole('button', { name: 'Agenda' })` pressed → wait until loading copy is gone → classify → click **Calendar** → URL matches `view=calendar` → `section[aria-label="Month calendar"]` visible. Optional: `Today` and category **All events**. Open one `a.event-card__title` to `/events/<id>` and expect the title `h1`, `This event is not available`, or `This event did not load` (+ `Try again`; `Checking this event` is its loading state).
+Recipe: `goto /events` → heading `/Plan what's next/i` → `getByRole('button', { name: 'Agenda' })` pressed → wait until loading copy is gone → classify → click **Calendar** → URL matches `view=calendar` → `section[aria-label="Month calendar"]` visible. Optional: `Today` and category **All events**. Open one `a.event-card__title` to `/events/<id>` and expect the title `h1`, `This event isn't listed anymore`, or `This event didn't load` (+ `Try again`). While it loads the page shows a quiet skeleton (`.detail-skeleton`, `aria-busy`) with no visible text. The smoke suite also has `-g "month calendar lists"`.
 
 ## Gotchas
 
