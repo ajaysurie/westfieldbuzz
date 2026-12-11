@@ -1,6 +1,6 @@
 /**
  * Whether an event is already over, so lists can stop showing it as something
- * to go to. Same-day lists load from local midnight, which keeps this
+ * to go to. Same-day lists load from Eastern midnight, which keeps this
  * morning's events on the page all evening without this check.
  */
 

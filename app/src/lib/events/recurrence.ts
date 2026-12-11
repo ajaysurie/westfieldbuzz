@@ -46,8 +46,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Returns event id to label. "Every Tuesday" when occurrences share a weekday.
  * Repeats on other weekdays are not weekly (a Saturday and Sunday fair), so
- * those say "Also Sunday" when the other days fall within the same week, and
- * "Multiple days" otherwise. An event qualifies when it recurs on at least
+ * those say "Also Sunday" when every day falls in the same Monday-to-Sunday
+ * week, and "Multiple days" otherwise. An event qualifies when it recurs on at least
  * two distinct days within ~90 minutes of the same start time.
  */
 export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, string> {
@@ -84,8 +84,15 @@ export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, s
       const first = parts[0].minutes;
       const distinctDays = new Set(parts.map((part) => part.day)).size >= 2;
       if (distinctDays && parts.every((part) => Math.abs(part.minutes - first) <= 90)) {
-        const times = group.map((event) => event.date.getTime());
-        const sameWeek = Math.max(...times) - Math.min(...times) < 7 * DAY_MS;
+        // "Also Thursday" must mean this week's Thursday, so every occurrence
+        // has to fall in the same Monday-to-Sunday Eastern week (which keeps
+        // a Saturday and Sunday together).
+        const weekOf = (part: { day: string; weekday: number }) => {
+          const monday = new Date(`${part.day}T12:00:00Z`);
+          monday.setTime(monday.getTime() - ((part.weekday + 6) % 7) * DAY_MS);
+          return monday.toISOString().slice(0, 10);
+        };
+        const sameWeek = new Set(parts.map(weekOf)).size === 1;
         group.forEach((event, index) => {
           const otherDays = [...new Set(parts
             .filter((part) => part.day !== parts[index].day)

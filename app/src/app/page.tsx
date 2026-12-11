@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getPublicEvents } from "@/lib/firestore";
 import { hasEnded } from "@/lib/events/upcoming";
+import { easternMidnight, easternMidnightAfter } from "@/lib/events/eastern-day";
 import HomeContent from "./HomeContent";
 import type { SerializedHomeEvent } from "./HomeContent";
 
@@ -10,12 +11,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
+/** Today through eight days out, by Eastern days: the server runs in UTC. */
 function homeWindow(now = new Date()) {
-  const from = new Date(now);
-  from.setHours(0, 0, 0, 0);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 8);
-  to.setHours(23, 59, 59, 999);
+  const from = easternMidnight(now);
+  const to = new Date(easternMidnightAfter(now, 9).getTime() - 1);
   return { from, to };
 }
 

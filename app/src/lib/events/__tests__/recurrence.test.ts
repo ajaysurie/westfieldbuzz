@@ -41,6 +41,16 @@ describe("detectWeeklyRecurrence", () => {
     expect(labels.get("sun")).toBe("Also Saturday");
   });
 
+  it("does not say Also when the other day is in another week", () => {
+    // Friday December 11 and Thursday December 17: "Also Thursday" would read as the 10th.
+    const labels = detectWeeklyRecurrence([
+      { id: "fri", title: "Lego Club", location: "Cranford Library", date: new Date("2026-12-11T21:00:00Z") },
+      { id: "thu", title: "Lego Club", location: "Cranford Library", date: new Date("2026-12-17T21:00:00Z") },
+    ]);
+    expect(labels.get("fri")).toBe("Multiple days");
+    expect(labels.get("thu")).toBe("Multiple days");
+  });
+
   it("says multiple days when repeats on different weekdays span weeks", () => {
     const labels = detectWeeklyRecurrence([
       storytime("a", "2026-09-15T14:30:00Z"),

@@ -46,7 +46,7 @@ export function FridaySignup() {
       <div className="friday-signup friday-signup--success" role="status" aria-live="polite">
         <strong>Check your inbox.</strong>
         <small>
-          If {email.trim()} isn&apos;t on the list yet, a confirmation link is on its way. It works for 48 hours.
+          If {email.trim()} isn&apos;t signed up yet, a confirmation link is on its way.
           Not there? Check spam, or{" "}
           <button
             type="button"

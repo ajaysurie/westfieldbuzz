@@ -58,7 +58,9 @@ export default function WeatherBanner({ startKey, endKey }: WeatherBannerProps) 
     <div className="weather-banner" role="status">
       <span className="weather-banner__icon" aria-hidden="true">☂</span>
       <p><strong>Rain expected {when}.</strong></p>
-      <Link href={`/search?q=${encodeURIComponent(`Indoors ${firstDay}`)}`}>Indoor ideas for {firstDay} →</Link>
+      <Link href={`/search?q=${encodeURIComponent(`Indoors ${firstDay}`)}`} aria-label={`Indoor ideas for ${firstDay}`}>
+        Indoor ideas →
+      </Link>
     </div>
   );
 }
