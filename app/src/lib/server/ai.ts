@@ -1,3 +1,4 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import {
   gateway,
   generateText,
@@ -10,12 +11,11 @@ import {
 } from "ai";
 
 /**
- * The one way this app calls a language model: Vercel AI Gateway, structured
- * JSON out. On Vercel the gateway authenticates via the deployment's OIDC
- * request header resolved by the AI SDK, or AI_GATEWAY_API_KEY locally. When
- * OPENAI_API_KEY is set and an openai/* model is selected, it is passed via
- * request-scoped Gateway BYOK so calls route through Vercel AI Gateway while
- * billing the self-serve OpenAI account with zero markup.
+ * The one way this app calls a language model: structured JSON out.
+ * When OPENAI_API_KEY is set and an openai/* model is selected, calls go
+ * straight to OpenAI via @ai-sdk/openai (no Vercel AI Gateway card required).
+ * Otherwise calls route through Vercel AI Gateway (OIDC header on Vercel or
+ * AI_GATEWAY_API_KEY locally).
  *
  * Callers validate the returned value themselves; this only promises it
  * parsed against the schema. Errors and timeouts throw.
@@ -41,39 +41,39 @@ export function aiModel(): string {
   return process.env.WESTFIELDBUZZ_AI_MODEL || DEFAULT_AI_MODEL;
 }
 
-function gatewayByokOptions(model: string) {
+function resolveModelAndTools(modelId: string, webSearch?: boolean) {
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!openaiKey || !model.startsWith("openai/")) return undefined;
+  if (openaiKey && modelId.startsWith("openai/")) {
+    const provider = createOpenAI({ apiKey: openaiKey });
+    return {
+      model: provider(modelId.slice("openai/".length)),
+      tools: webSearch ? { web_search: provider.tools.webSearch() } : undefined,
+    };
+  }
   return {
-    gateway: {
-      byok: {
-        openai: [{ apiKey: openaiKey }],
-      },
-    },
+    model: modelId,
+    tools: webSearch ? { web_search: gateway.tools.perplexitySearch() } : undefined,
   };
 }
 
 export const generateJson: GenerateJson = async (input) => {
-  const model = aiModel();
-  const providerOptions = gatewayByokOptions(model);
+  const modelId = aiModel();
+  const { model, tools } = resolveModelAndTools(modelId, input.webSearch);
   try {
     const { output } = await generateText({
       model,
       system: input.system,
       prompt: input.prompt,
       output: Output.object({ schema: jsonSchema(input.schema) }),
-      ...(input.webSearch
-        ? { tools: { web_search: gateway.tools.perplexitySearch() }, stopWhen: isStepCount(6) }
-        : {}),
+      ...(tools ? { tools, stopWhen: isStepCount(6) } : {}),
       ...(input.reasoning ? { reasoning: input.reasoning } : {}),
-      ...(providerOptions ? { providerOptions } : {}),
       abortSignal: AbortSignal.timeout(input.timeoutMs),
       maxRetries: 1,
     });
     return output;
   } catch (error) {
     // Callers turn failures into quiet fallbacks, so this is the one place the cause is visible.
-    console.warn(`[ai] ${model} call failed: ${describeAiError(error)}`);
+    console.warn(`[ai] ${modelId} call failed: ${describeAiError(error)}`);
     throw error;
   }
 };

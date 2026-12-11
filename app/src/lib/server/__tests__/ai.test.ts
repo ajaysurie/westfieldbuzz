@@ -25,39 +25,34 @@ describe("generateJson", () => {
     vi.restoreAllMocks();
   });
 
-  it("lets the AI SDK resolve auth (such as the Vercel OIDC header) without an env-var precheck", async () => {
+  it("routes through Vercel AI Gateway by model id when OPENAI_API_KEY is unset", async () => {
     generateText.mockResolvedValue({ output: { ok: true } });
     expect(await generateJson({ system: "s", prompt: "p", schema, timeoutMs: 1000, reasoning: "low" })).toEqual({ ok: true });
     const options = generateText.mock.calls[0]![0];
     expect(options).toMatchObject({ model: DEFAULT_AI_MODEL, system: "s", prompt: "p", reasoning: "low" });
     expect(options.tools).toBeUndefined();
-    expect(options.providerOptions).toBeUndefined();
     expect(options.abortSignal).toBeInstanceOf(AbortSignal);
   });
 
-  it("passes request-scoped Gateway BYOK credentials when OPENAI_API_KEY is set for an openai/* model", async () => {
+  it("calls OpenAI directly via @ai-sdk/openai when OPENAI_API_KEY is set for an openai/* model", async () => {
     vi.stubEnv("OPENAI_API_KEY", "  sk-test-12345  ");
     generateText.mockResolvedValue({ output: { ok: true } });
-    await generateJson({ prompt: "p", schema, timeoutMs: 1000 });
+    await generateJson({ prompt: "p", schema, timeoutMs: 1000, webSearch: true });
     const options = generateText.mock.calls[0]![0];
-    expect(options.model).toBe("openai/gpt-6-luna");
-    expect(options.providerOptions).toEqual({
-      gateway: {
-        byok: {
-          openai: [{ apiKey: "sk-test-12345" }],
-        },
-      },
-    });
+    expect(typeof options.model).toBe("object");
+    expect(options.model.provider).toContain("openai");
+    expect(options.model.modelId).toBe("gpt-6-luna");
+    expect(Object.keys(options.tools)).toEqual(["web_search"]);
+    expect(options.stopWhen).toBeDefined();
   });
 
-  it("omits OpenAI BYOK credentials when a non-OpenAI model is configured", async () => {
+  it("keeps Vercel AI Gateway routing when a non-OpenAI model is configured", async () => {
     vi.stubEnv("OPENAI_API_KEY", "sk-test-12345");
     vi.stubEnv("WESTFIELDBUZZ_AI_MODEL", "anthropic/claude-haiku-5.5");
     generateText.mockResolvedValue({ output: { ok: true } });
     await generateJson({ prompt: "p", schema, timeoutMs: 1000 });
     const options = generateText.mock.calls[0]![0];
     expect(options.model).toBe("anthropic/claude-haiku-5.5");
-    expect(options.providerOptions).toBeUndefined();
   });
 
   it("adds a web search tool only when asked, and honors a model override", async () => {
