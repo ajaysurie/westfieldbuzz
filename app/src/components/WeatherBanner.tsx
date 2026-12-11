@@ -39,8 +39,9 @@ export default function WeatherBanner({ startKey, endKey }: WeatherBannerProps) 
       + "&daily=precipitation_probability_max&timezone=America%2FNew_York&forecast_days=7";
     fetch(url)
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: DailyForecast | null) => {
-        if (!cancelled && data?.time) setRainyDays(rainyDaysInRange(data, startKey, endKey));
+      // Open-Meteo nests the requested arrays under `daily`.
+      .then((data: { daily?: DailyForecast } | null) => {
+        if (!cancelled && data?.daily?.time) setRainyDays(rainyDaysInRange(data.daily, startKey, endKey));
       })
       .catch(() => {});
     return () => { cancelled = true; };

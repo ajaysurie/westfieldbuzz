@@ -41,10 +41,14 @@ function localParts(date: Date): { day: string; weekday: number; minutes: number
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Returns event id to label ("Every Tuesday" when occurrences share a weekday,
- * "Weekly" otherwise). An event qualifies when it recurs on at least two
- * distinct days within ~90 minutes of the same start time.
+ * Returns event id to label. "Every Tuesday" when occurrences share a weekday.
+ * Repeats on other weekdays are not weekly (a Saturday and Sunday fair), so
+ * those say "Also Sunday" when the other days fall within the same week, and
+ * "Multiple days" otherwise. An event qualifies when it recurs on at least
+ * two distinct days within ~90 minutes of the same start time.
  */
 export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, string> {
   const groups = new Map<string, RecurrenceInput[]>();
@@ -80,7 +84,17 @@ export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, s
       const first = parts[0].minutes;
       const distinctDays = new Set(parts.map((part) => part.day)).size >= 2;
       if (distinctDays && parts.every((part) => Math.abs(part.minutes - first) <= 90)) {
-        for (const event of group) labels.set(event.id, "Weekly");
+        const times = group.map((event) => event.date.getTime());
+        const sameWeek = Math.max(...times) - Math.min(...times) < 7 * DAY_MS;
+        group.forEach((event, index) => {
+          const otherDays = [...new Set(parts
+            .filter((part) => part.day !== parts[index].day)
+            .sort((left, right) => left.day.localeCompare(right.day))
+            .map((part) => WEEKDAYS[part.weekday]))];
+          labels.set(event.id, sameWeek && otherDays.length <= 2
+            ? `Also ${otherDays.join(" & ")}`
+            : "Multiple days");
+        });
       }
     }
   }

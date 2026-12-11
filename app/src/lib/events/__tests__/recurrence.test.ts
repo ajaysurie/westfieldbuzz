@@ -31,13 +31,23 @@ describe("detectWeeklyRecurrence", () => {
     expect(labels.size).toBe(0);
   });
 
-  it("falls back to Weekly when weekdays differ", () => {
+  it("names the other days instead of claiming weekly when weekdays differ", () => {
+    // A Saturday and Sunday fair is not a weekly event.
+    const labels = detectWeeklyRecurrence([
+      { id: "sat", title: "Holiday Vendor Fair", location: "Great Awakening", date: new Date("2026-12-12T17:00:00Z") },
+      { id: "sun", title: "Holiday Vendor Fair", location: "Great Awakening", date: new Date("2026-12-13T17:00:00Z") },
+    ]);
+    expect(labels.get("sat")).toBe("Also Sunday");
+    expect(labels.get("sun")).toBe("Also Saturday");
+  });
+
+  it("says multiple days when repeats on different weekdays span weeks", () => {
     const labels = detectWeeklyRecurrence([
       storytime("a", "2026-09-15T14:30:00Z"),
-      storytime("b", "2026-09-18T14:30:00Z"),
+      storytime("b", "2026-09-25T14:30:00Z"),
     ]);
-    expect(labels.get("a")).toBe("Weekly");
-    expect(labels.get("b")).toBe("Weekly");
+    expect(labels.get("a")).toBe("Multiple days");
+    expect(labels.get("b")).toBe("Multiple days");
   });
 
   it("does not label repeats that drift beyond the time tolerance", () => {

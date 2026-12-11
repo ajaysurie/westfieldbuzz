@@ -56,6 +56,31 @@ describe("homepage agenda", () => {
     expect(screen.queryByText("Day 5 in Summit")).not.toBeInTheDocument();
   });
 
+  it("shows five events a day and reveals the rest on request", () => {
+    const noonTomorrow = new Date();
+    noonTomorrow.setDate(noonTomorrow.getDate() + 1);
+    noonTomorrow.setHours(12, 0, 0, 0);
+    const busyDay = Array.from({ length: 7 }, (_, index): SerializedHomeEvent => ({
+      ...event,
+      id: `busy-${index}`,
+      title: `Busy day event ${index + 1}`,
+      date: new Date(noonTomorrow.getTime() + index * 30 * 60_000).toISOString(),
+    }));
+    render(<HomeContent initialEvents={busyDay} />);
+
+    expect(screen.getByText("Busy day event 5")).toBeInTheDocument();
+    expect(screen.queryByText("Busy day event 6")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(screen.getByText("Busy day event 7")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show \d+ more/ })).not.toBeInTheDocument();
+  });
+
+  it("leaves the date to the day heading", () => {
+    render(<HomeContent initialEvents={[event]} />);
+    const when = document.querySelector(".event-card__when")?.textContent ?? "";
+    expect(when).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
+  });
+
   it("uses straightforward newsletter copy", () => {
     render(<HomeContent initialEvents={[event]} />);
     expect(screen.getByText("Plan your weekend.")).toBeInTheDocument();

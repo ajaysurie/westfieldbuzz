@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
 import { UnsubscribeForm } from "@/components/UnsubscribeForm";
+
+export const metadata: Metadata = {
+  title: "Unsubscribe",
+  robots: { index: false },
+};
 
 export default async function UnsubscribePage({
   searchParams,
@@ -7,11 +13,9 @@ export default async function UnsubscribePage({
 }) {
   const { token = "" } = await searchParams;
   return (
-    <main style={{ maxWidth: 680, margin: "0 auto", padding: "96px 24px", textAlign: "center" }}>
-      <p style={{ color: "var(--gold)", textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>
-        Email preferences
-      </p>
+    <div className="notice-page">
+      <p className="eyebrow">Friday email</p>
       <UnsubscribeForm token={token} />
-    </main>
+    </div>
   );
 }

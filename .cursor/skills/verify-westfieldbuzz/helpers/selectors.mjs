@@ -1,7 +1,7 @@
 /**
  * Real locators from this repo. Not examples.
  * Sources: app/src/components/Nav.tsx, HomeSearch.tsx, FridaySignup.tsx,
- * SearchForm.tsx, app/src/app/page.tsx, events/page.tsx, directory/page.tsx.
+ * SearchForm.tsx, app/src/app/page.tsx, events/page.tsx.
  */
 export const SELECTORS = {
   primaryNav: 'nav[aria-label="Primary navigation"]',
@@ -22,7 +22,6 @@ export const SELECTORS = {
   fridayEmail: "#friday-email",
   eventCard: "article.event-card",
   eventCardTitle: "a.event-card__title",
-  eventDetailsLink: 'article.event-card a:has-text("Event details")',
   eventsHeader: "header.events-header",
   eventsViewGroup: 'div.view-switch[role="group"][aria-label="Event view"]',
   eventsToolbar: 'section[aria-label="Calendar controls"]',
@@ -33,7 +32,7 @@ export const SELECTORS = {
   eventSearch: "#event-search",
   searchFilters: '[aria-label="Interpreted search filters"]',
   searchProvenance: ".search-provenance",
-  directorySearchPlaceholder: "Search providers by name, category...",
+  searchFallback: "[data-search-fallback]",
 };
 
 export const ROUTES = {
@@ -41,11 +40,9 @@ export const ROUTES = {
   events: "/events",
   eventsCalendar: "/events?view=calendar",
   search: "/search",
-  directory: "/directory",
   login: "/login",
   account: "/account",
   admin: "/admin",
-  suggest: "/suggest",
   privacy: "/privacy",
   dataDeletion: "/data-deletion",
   unsubscribe: "/unsubscribe",
@@ -60,9 +57,10 @@ export const COPY = {
   homeH1: /What's on around Westfield/i,
   eventsH1: /Plan what's next/i,
   searchH1: /Describe the outing you have in mind/i,
-  directoryTitle: /All Providers/,
   loginH1: /Save your Westfield Buzz/,
   fridayCta: /Get the list/,
+  // Older deployments print this sentence; current ones mark the notice with
+  // SELECTORS.searchFallback instead.
   parserUnavailable: "parser was unavailable",
-  eventsChecked: /events checked/i,
+  eventsChecked: /events (checked|searched)/i,
 };

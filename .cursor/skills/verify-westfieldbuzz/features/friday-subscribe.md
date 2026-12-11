@@ -4,13 +4,14 @@ Anonymous visitors can join the generic Friday email from the home strip. Confir
 
 ## Sub-features
 
-- Home `#friday-list`: `form[aria-label="Friday email signup"]`, `#friday-email`, submit **Get the list** / **Sending…**. Idle helper text: `No account needed. Confirm once by email.` Success `role="status"`: `You're almost on Friday's list.` + `Check your inbox to confirm Friday's list.` Error uses `.friday-signup__error`.
+- Home `#friday-list`, `/weekend` and `/subscribe`: `form[aria-label="Friday email signup"]`, `#friday-email`, submit **Get the list** / **Sending…**. Idle helper text: `We'll send one email to confirm.` Success `role="status"`: `Check your inbox.` plus a note that echoes the address and offers **use a different email** (returns to the form with the address kept). Errors show the server's message, or `Something went wrong. Please try again in a minute.` in `.friday-signup__error`.
 - POST `/api/subscriptions` with `{ email }`. Optional `Authorization: Bearer` ID token if the signed-in verified email matches.
-- `/subscribe/confirm?token=` (`ConfirmSubscription`): tokenless renders `That link couldn't be confirmed.` With a token, a button `Confirm my Friday list` → `POST /api/subscriptions/confirm` → `router.replace` to `/subscribe/confirmed?status=…`. A `GET /api/subscriptions/confirm?token=` 307 redirect shim also exists for email clients.
-- `/subscribe/confirmed` (server component, tokenless-checkable): `status=confirmed|already-confirmed` renders green ✓ mark, eyebrow `Confirmed`, h1 `See you Friday.`, three expectation cards (`When / Fridays, morning`, `What / 5–8 verified events`, `Off switch / One click, in every email`), CTAs `.btn.btn-primary` `Browse this week's events` → `/events` and `.btn.btn--ghost` `Back to homepage` → `/`. Any other/missing status renders `That confirmation link isn't valid.` + `Return home`.
-- `/unsubscribe?token=` (`UnsubscribeForm`): tokenless → `That link isn't valid.` Other states: `Stop Friday emails?` (ready), `You're unsubscribed.` (done), `We couldn't update that yet.` (error).
+- `/subscribe/confirm?token=` (`ConfirmSubscription`): tokenless renders `That link didn't work.` with a **Sign up again** button to `/subscribe`. With a token, h1 `Confirm your Friday email` and a button `Confirm my Friday list` → `POST /api/subscriptions/confirm` → `router.replace` to `/subscribe/confirmed?status=…`. A `GET /api/subscriptions/confirm?token=` 307 redirect shim also exists for email clients.
+- `/subscribe/confirmed` (server component, tokenless-checkable): `status=confirmed|already-confirmed` renders a green check, h1 `You're on the list.`, three facts from `FRIDAY_EXPECTATIONS` (`When / Friday mornings`, `What / Up to 8 local events`, `Stop anytime / Unsubscribe link in every email`) and one `.btn.btn-primary` `See what's on this week` → `/`. Any other/missing status renders `That link didn't work.` + **Sign up again** → `/subscribe`.
+- `/unsubscribe?token=` (`UnsubscribeForm`): tokenless → `That link didn't work.` Other states: `Stop the Friday email?` (ready), `You're unsubscribed.` (done), `That didn't go through.` (error, with Try again).
+- All three token pages share the `.notice-page` layout, use the eyebrow `Friday email`, and are `noindex`.
 - Buttons across this flow use `.btn` / `.btn-primary` / `.btn--ghost` (defined in `globals.css`).
-- Nav **Get the list** is `a[href="/#friday-list"]` (hash on home), not `/subscribe`.
+- Nav **Get the list** is `a.site-nav__cta[href="/subscribe"]`.
 
 ## How to get to it (user POV)
 
@@ -33,5 +34,5 @@ On `VERIFY_BASE_URL=https://westfieldbuzz.com`: **do not submit**. Assert the fo
 ## Gotchas
 
 - Submitting on production creates a real subscriber candidate. Forbidden in this skill's production mode.
-- Success copy is "almost on the list" — confirmation email is the side effect, not an immediate subscribed state.
-- `/subscribe` with no suffix is not a landing page (only `confirm` / `confirmed`).
+- Success copy is "Check your inbox" — confirmation email is the side effect, not an immediate subscribed state. Active or recently pending addresses get the same reply and no email, so the reply never reveals who is on the list.
+- `/subscribe` is the standalone signup page (#27).

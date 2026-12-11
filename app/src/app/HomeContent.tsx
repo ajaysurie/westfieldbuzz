@@ -62,6 +62,9 @@ function dateHeading(key: string) {
 
 const SEARCH_STARTERS = ["Rainy-day ideas for kids", "Free this weekend", "A low-key date night"];
 
+/** Events shown per day before "Show more", so the week stays glanceable. */
+const DAY_PREVIEW = 5;
+
 export default function HomeContent({ initialEvents }: { initialEvents: SerializedHomeEvent[] }) {
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
@@ -81,6 +84,7 @@ export default function HomeContent({ initialEvents }: { initialEvents: Serializ
     [agendaGroups]
   );
   const [filter, setFilter] = useState<AgendaFilterKey>("all");
+  const [openDays, setOpenDays] = useState<ReadonlySet<string>>(() => new Set());
   const weekGroups = useMemo(
     () => agendaGroups
       .map(([date, dayEvents]) => [date, dayEvents.filter((event) => matchesAgendaFilter(event, filter))] as const)
@@ -104,9 +108,8 @@ export default function HomeContent({ initialEvents }: { initialEvents: Serializ
     <section className="home-hero"><div className="home-shell">
       <p className="dateline">Westfield + nearby · Week of {weekLabel}</p>
       <div className="home-hero__content">
-        <img className="home-hero__art" src="/event-cats/westfield-hero.png" alt="Watercolor illustration of downtown Westfield" />
+        <img className="home-hero__art" src="/westfield-hero.webp" alt="Watercolor illustration of downtown Westfield" fetchPriority="high" />
         <div className="home-hero__copy">
-          <p className="eyebrow">Local events</p>
           <h1>What&apos;s on around Westfield <em>this week.</em></h1>
           <p className="home-hero__lede">Events at the library, downtown, and in nearby towns. Search by who&apos;s going, when you&apos;re free, or what you want to do.</p>
           <HomeSearch starters={SEARCH_STARTERS} />
@@ -114,20 +117,30 @@ export default function HomeContent({ initialEvents }: { initialEvents: Serializ
       </div>
     </div></section>
     <section className="week-preview" aria-labelledby="week-heading"><div className="home-shell">
-      <div className="section-heading"><div><p className="eyebrow">The local agenda</p><h2 id="week-heading">This week, in order</h2></div>
-        <Link href="/events">Open the full calendar <span aria-hidden="true">→</span></Link></div>
+      <div className="section-heading"><h2 id="week-heading">This week, in order</h2>
+        <Link href="/events">Full calendar <span aria-hidden="true">→</span></Link></div>
       {filterOptions.length > 1 && <div className="category-filters" role="group" aria-label="Filter this week">
         {filterOptions.map((option) => <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.label}</button>)}
       </div>}
       <WeatherBanner startKey={localDateKey(startOfToday())} endKey={localDateKey(new Date(startOfToday().getTime() + 6 * 86400000))} />
       {weekGroups.length === 0 ? <div className="state-panel"><span className="state-panel__mark" aria-hidden="true">◇</span>
         <h3>{filter === "all" ? "No events listed this week" : "Nothing matches this filter this week"}</h3><p>See the full calendar for events later this month.</p><Link href="/events">Browse the calendar</Link></div>
-      : <div className="agenda-groups">{weekGroups.map(([date, dayEvents]) => <section key={date} className="agenda-day" aria-labelledby={`day-${date}`}>
-        <h3 id={`day-${date}`}>{dateHeading(date)}</h3><div className="agenda-day__events">{dayEvents.map((event) => <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} />)}</div>
-      </section>)}</div>}
+      : <div className="agenda-groups">{weekGroups.map(([date, dayEvents]) => {
+        const shown = openDays.has(date) ? dayEvents : dayEvents.slice(0, DAY_PREVIEW);
+        const hidden = dayEvents.length - shown.length;
+        return <section key={date} className="agenda-day" aria-labelledby={`day-${date}`}>
+          <h3 id={`day-${date}`}>{dateHeading(date)}</h3>
+          <div className="agenda-day__events">
+            {shown.map((event) => <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />)}
+            {hidden > 0 && <button type="button" className="agenda-day__more" onClick={() => setOpenDays((open) => new Set(open).add(date))}>
+              Show {hidden} more
+            </button>}
+          </div>
+        </section>;
+      })}</div>}
     </div></section>
     <section id="friday-list" className="friday-section" aria-labelledby="friday-heading"><div className="home-shell friday-strip">
-      <div><p className="eyebrow">Friday email</p><h2 id="friday-heading">Plan your weekend.</h2><p>Get a short list of local events every Friday.</p></div><FridaySignup />
+      <div><p className="eyebrow">Friday email</p><h2 id="friday-heading">Plan your weekend.</h2><p>A short list of local events, every Friday morning. Free.</p></div><FridaySignup />
     </div></section>
   </>;
 }

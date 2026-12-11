@@ -70,7 +70,8 @@ describe("cleanTitle", () => {
 describe("formatTimeRange", () => {
   it("labels midnight-to-11:59 PM spans as all day", () => {
     expect(formatTimeRange("12:00 AM", "11:59 PM")).toBe("All day");
-    expect(formatTimeRange("12:00 AM", "")).toBe("12:00 AM");
+    expect(formatTimeRange("12:00 AM", "")).toBe("Time TBA");
+    expect(formatTimeRange("12:00 AM", "12:00 AM")).toBe("Time TBA");
     expect(formatTimeRange("12:00 AM", "2:00 AM")).toBe("12:00 AM\u20132:00 AM");
   });
 

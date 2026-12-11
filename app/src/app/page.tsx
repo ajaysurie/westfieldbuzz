@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getPublicEvents } from "@/lib/firestore";
+import { hasEnded } from "@/lib/events/upcoming";
 import HomeContent from "./HomeContent";
 import type { SerializedHomeEvent } from "./HomeContent";
 
@@ -19,8 +20,12 @@ function homeWindow(now = new Date()) {
 }
 
 export default async function Home() {
-  const range = homeWindow();
-  const events = await getPublicEvents({ ...range, limit: 80 });
+  const now = new Date();
+  const range = homeWindow(now);
+  const events = (await getPublicEvents({ ...range, limit: 80 })).filter((event) => !hasEnded({
+    date: event.date.toDate(),
+    endDate: event.endDate?.toDate() ?? null,
+  }, now));
   const initialEvents: SerializedHomeEvent[] = events.map((event) => ({
     id: event.id,
     title: event.title,

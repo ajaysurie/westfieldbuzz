@@ -102,10 +102,12 @@ export function cleanTitle(value: string | null | undefined): string {
 /**
  * "6:00 PM–8:00 PM"; just "6:00 PM" when the end is missing or equal; "All
  * day" for the explicit midnight-to-11:59 PM span sources use for undated
- * times. A midnight start with no end stays a midnight start.
+ * times. A midnight start with no end is how sources publish a date with no
+ * time, so it reads "Time TBA" rather than a midnight start.
  */
 export function formatTimeRange(start: string, end: string): string {
   if (!start) return "";
   if (start === "12:00 AM" && end === "11:59 PM") return "All day";
+  if (start === "12:00 AM" && (!end || end === start)) return "Time TBA";
   return end && end !== start ? `${start}–${end}` : start;
 }

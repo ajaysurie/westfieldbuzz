@@ -6,15 +6,15 @@
 
 - View switch `div.view-switch[role="group"][aria-label="Event view"]`: buttons **Agenda** and **Calendar** (`aria-pressed`).
 - Date nav in `section[aria-label="Calendar controls"]`: previous/next (`aria-label` Previous day / Next day in agenda view, Previous month or day / Next month or day in calendar view), **Today**.
-- `section[aria-label="Next seven days"]` day buttons (`aria-pressed`, counts like `3 events` or `Open`; counts ignore the active category filter).
+- `section[aria-label="Next seven days"]` day buttons (`aria-pressed`, counts like `3 events` or `No events`; counts ignore the active category filter).
 - Category filters `section[aria-label="Filter by category"]`: **All events** plus `EVENT_CATEGORIES` buttons. Rendered only after loading finishes — asserting it during the load window flakes.
 - Month widget `section.event-calendar[aria-label="Month calendar"]`: **Previous month** / **Next month** / a second **Today**, day cells `aria-label` like `March 2, has events, today`.
-- Results `section[aria-labelledby="events-results-heading"]` with a `{N} shown` counter. Loading / error (`The calendar did not load` + `Try again`) / `No published events yet` / filter empty / `article.event-card` groups.
+- Results `section[aria-labelledby="events-results-heading"]` with a `{N} shown` counter. Loading (`Loading events`) / error (`The calendar didn't load` + `Try again`) / `Nothing listed yet` / filter empty / `article.event-card` groups.
 - Source note link to `/search` (`Describe it in a sentence.`).
 
 ## How to get to it (user POV)
 
-Click **Calendar** in primary nav (`a[href="/events"]`). From home, **Open the full calendar**. Direct URL `/events` or `/events?view=calendar`.
+Click **Calendar** in primary nav (`a[href="/events"]`). From home, **Full calendar**. Direct URL `/events` or `/events?view=calendar`.
 
 ## Driving it with Playwright
 
@@ -31,5 +31,6 @@ Recipe: `goto /events` → heading `/Plan what's next/i` → `getByRole('button'
 - `Suspense` fallback is `Loading calendar controls…` — wait past it.
 - **Two `Today` buttons exist in calendar view** (toolbar + month widget header). Scope `getByRole('button', { name: 'Today' })` inside `section[aria-label="Calendar controls"]` or strict mode fails.
 - Calendar day `aria-label`s are English month name + day, not ISO. ISO lives in the `date=` query (`YYYY-MM-DD`).
-- Filter empty is `Nothing matches this view`, or `No events on {Weekday, Month D}` when a `date=` is selected (`Clear filters` button appears) — neither is global empty (`No published events yet`).
+- Filter empty is `Nothing matches this view`, or `No events on {Weekday, Month D}` when a `date=` is selected (`Clear filters` button appears) — neither is global empty (`Nothing listed yet`).
+- The calendar query starts at today, not the grid's first Sunday. Starting at the grid let past events fill the 160-event limit, and the month showed empty (fixed in the launch-polish PR).
 - Workers=2 in Playwright config is fine against production; do not point two local drive processes at one lock.

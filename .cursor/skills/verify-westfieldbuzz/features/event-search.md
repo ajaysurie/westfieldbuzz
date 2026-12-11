@@ -6,9 +6,9 @@
 
 - Form: `#event-search` (sr-only label `Describe the event you want`), submit button **Search** / **Searching…**.
 - First-search loading: while `loading` and no result yet, the "Try a sentence" panel is replaced by a `role="status"` panel **Searching the calendar…** ("Interpreting your request, then checking upcoming events.") with three pulsing skeleton cards. On refinements the previous results stay visible under `aria-busy` — the loading panel does not return.
-- After success: `[aria-label="Interpreted search filters"]` chips (`aria-label="Remove {label} filter"`), `.search-provenance` (`✓ {n} events checked`; the `title` tooltip carries `{matchedCount} matched`).
+- After success: `[aria-label="Interpreted search filters"]` chips (`aria-label="Remove {label} filter"`), `.search-provenance` (`{n} events searched`; the `title` tooltip carries `{matchedCount} matched`).
 - Results: `.search-kicker` **Top picks**, `a.search-card` (`aria-label="View {title}"`), or **No exact matches yet** ("Nothing on the calendar matches every part of that yet…" + `• {suggestion}` list + `Browse the calendar` link).
-- Fallback notice (status): `the language parser was unavailable` when `fallbackUsed` (`SearchNotice.tsx`).
+- Fallback notice (status, `[data-search-fallback]`): `These are simple keyword matches for now.` when `fallbackUsed` (`SearchNotice.tsx`).
 - Examples on empty start: `Free live music Friday night`, `Indoors Saturday morning for a 5-year-old`, `Not sports, within 15 minutes`.
 - **Save this search** (`aria-pressed`) requires auth; anonymous click goes to `/login`. Do not follow that on production.
 
@@ -22,7 +22,7 @@ Type a sentence in `#home-search` on `/` and submit, click a starter chip, follo
 VERIFY_BASE_URL="$VERIFY_BASE_URL" node .cursor/skills/verify-westfieldbuzz/helpers/drive.mjs --feature event-search
 ```
 
-Smoke (`app/e2e/smoke.spec.ts` "a sentence returns parsed chips…"): fill `input#event-search, input[type='search'], input[type='text']` with `something fun for kids this weekend`, Enter, wait up to 20s, body must not contain `parser was unavailable`, must match `/events checked/i`. That smoke is strict (fails on parser fallback or empty inventory without provenance). `drive.mjs` records `parser-fallback` / `no-matches` / `results` instead of forcing a product fix.
+Smoke (`app/e2e/smoke.spec.ts` "a sentence returns parsed chips…"): fill `input#event-search, input[type='search'], input[type='text']` with `something fun for kids this weekend`, Enter, wait up to 20s, `[data-search-fallback]` must be absent, body must match `/events searched/i`. That smoke is strict (fails on parser fallback or empty inventory without provenance). `drive.mjs` records `parser-fallback` / `no-matches` / `results` instead of forcing a product fix.
 
 Local without `AI_GATEWAY_API_KEY`: expect the controlled unavailable/fallback path, not a hang.
 

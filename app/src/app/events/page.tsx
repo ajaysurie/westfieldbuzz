@@ -9,6 +9,7 @@ import { getPublicEvents, type Event } from "@/lib/firestore";
 import { EVENT_CATEGORIES, type EventCategory } from "@/lib/events/types";
 import { publicEventQueryRange } from "@/lib/events/query-range";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { hasEnded } from "@/lib/events/upcoming";
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
 
@@ -101,8 +102,12 @@ function EventsContent() {
 
   const publicEvents = useMemo(() => {
     const today = startOfToday();
+    const now = new Date();
     return events
-      .filter((event) => toDate(event) >= today)
+      .filter((event) => toDate(event) >= today && !hasEnded({
+        date: toDate(event),
+        endDate: event.endDate?.toDate?.() ?? null,
+      }, now))
       .sort((left, right) => toDate(left).getTime() - toDate(right).getTime());
   }, [events]);
 
@@ -179,7 +184,7 @@ function EventsContent() {
             <h1>Plan what&apos;s next.</h1>
             <p>Browse the local agenda or choose a day on the full calendar.</p>
           </div>
-          <img src="/header-events.png" alt="" aria-hidden="true" />
+          <img src="/header-events.webp" alt="" aria-hidden="true" />
         </div>
       </header>
 
@@ -214,7 +219,7 @@ function EventsContent() {
               >
                 <span>{day.toLocaleDateString("en-US", { weekday: "short" })}</span>
                 <strong>{day.getDate()}</strong>
-                <small>{count ? `${count} event${count === 1 ? "" : "s"}` : "Open"}</small>
+                <small>{count ? `${count} event${count === 1 ? "" : "s"}` : "No events"}</small>
               </button>
             );
           })}
@@ -249,33 +254,29 @@ function EventsContent() {
 
         <section className="events-results" aria-labelledby="events-results-heading">
           <div className="events-results__heading">
-            <div>
-              <p className="eyebrow">{view === "calendar" ? "Calendar selection" : "Chronological agenda"}</p>
-              <h2 id="events-results-heading">
-                {selectedDate ? readableDate(selectedDate) : view === "calendar" ? "This month" : "Upcoming events"}
-              </h2>
-            </div>
+            <h2 id="events-results-heading">
+              {selectedDate ? readableDate(selectedDate) : view === "calendar" ? "This month" : "Upcoming events"}
+            </h2>
             {!loading && !error && <span>{filteredEvents.length} shown</span>}
           </div>
 
           {loading ? (
             <div className="state-panel" role="status" aria-live="polite">
               <span className="state-panel__mark" aria-hidden="true">•••</span>
-              <h3>Checking the latest event details</h3>
-              <p>Loading published events and their current statuses.</p>
+              <h3>Loading events</h3>
             </div>
           ) : error ? (
             <div className="state-panel state-panel--error" role="alert">
               <span className="state-panel__mark" aria-hidden="true">!</span>
-              <h3>The calendar did not load</h3>
-              <p>This is a loading problem, not an empty week. Try the request again.</p>
+              <h3>The calendar didn&apos;t load</h3>
+              <p>Check your connection and try again.</p>
               <button type="button" onClick={() => void loadEvents()}>Try again</button>
             </div>
           ) : publicEvents.length === 0 ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
-              <h3>No published events yet</h3>
-              <p>The local calendar is still being assembled. Nothing is wrong with your filters.</p>
+              <h3>Nothing listed yet</h3>
+              <p>Events usually show up a few weeks ahead. Check back soon.</p>
             </div>
           ) : filteredEvents.length === 0 ? (
             <div className="state-panel">
@@ -291,7 +292,7 @@ function EventsContent() {
                   <h3 id={`events-day-${date}`}>{readableDate(date)}</h3>
                   <div className="agenda-day__events">
                     {dayEvents.map((event) => (
-                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} />
+                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />
                     ))}
                   </div>
                 </section>

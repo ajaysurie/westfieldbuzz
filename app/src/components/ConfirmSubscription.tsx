@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export function ConfirmSubscription({ token }: { token: string }) {
@@ -25,19 +26,23 @@ export function ConfirmSubscription({ token }: { token: string }) {
     }
   }
 
+  if (state === "error") {
+    return (
+      <>
+        <h1>That link didn&apos;t work.</h1>
+        <p>It may have expired. Sign up again and we&apos;ll send you a new one.</p>
+        <Link href="/subscribe" className="btn btn-primary">Sign up again</Link>
+      </>
+    );
+  }
+
   return (
     <>
-      <h1>{state === "error" ? "That link couldn't be confirmed." : "Confirm Friday's list?"}</h1>
-      <p>
-        {state === "error"
-          ? "The link may have expired, or the service may be temporarily unavailable. You can submit your email again from the homepage."
-          : "Confirm that you want one concise list of fresh events around Westfield every Friday."}
-      </p>
-      {state !== "error" ? (
-        <button className="btn btn-primary" type="button" onClick={confirm} disabled={state === "working"}>
-          {state === "working" ? "Confirming…" : "Confirm my Friday list"}
-        </button>
-      ) : null}
+      <h1>Confirm your Friday email</h1>
+      <p>One short list of local events, every Friday morning.</p>
+      <button className="btn btn-primary" type="button" onClick={confirm} disabled={state === "working"}>
+        {state === "working" ? "Confirming…" : "Confirm my Friday list"}
+      </button>
     </>
   );
 }

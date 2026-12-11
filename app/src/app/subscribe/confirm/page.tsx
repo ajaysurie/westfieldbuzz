@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
 import { ConfirmSubscription } from "@/components/ConfirmSubscription";
+
+export const metadata: Metadata = {
+  title: "Confirm the Friday email",
+  robots: { index: false },
+};
 
 export default async function ConfirmSubscriptionPage({
   searchParams,
@@ -7,11 +13,9 @@ export default async function ConfirmSubscriptionPage({
 }) {
   const { token = "" } = await searchParams;
   return (
-    <main style={{ maxWidth: 680, margin: "0 auto", padding: "96px 24px", textAlign: "center" }}>
-      <p style={{ color: "var(--gold)", textTransform: "uppercase", letterSpacing: "0.12em", fontWeight: 700 }}>
-        One quick step
-      </p>
+    <div className="notice-page">
+      <p className="eyebrow">Friday email</p>
       <ConfirmSubscription token={token} />
-    </main>
+    </div>
   );
 }

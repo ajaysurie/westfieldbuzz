@@ -26,10 +26,9 @@ function DetailState({
 }) {
   return (
     <div className="detail-shell detail-state">
-      <p className="eyebrow">Westfield Buzz calendar</p>
       <h1>{title}</h1>
       <p>{children}</p>
-      {retry ? <button type="button" onClick={retry}>Try again</button> : <Link href="/events">Back to the calendar</Link>}
+      {retry ? <button type="button" onClick={retry}>Try again</button> : <Link href="/">See what&apos;s on this week</Link>}
     </div>
   );
 }
@@ -56,13 +55,26 @@ export default function EventDetailClient({ id }: { id: string }) {
   }, [loadEvent]);
 
   if (loading) {
-    return <DetailState title="Checking this event">Loading its latest published details and source status.</DetailState>;
+    // A quiet placeholder in the page's own shape, not a full-screen message
+    // that flashes before every event.
+    return (
+      <div className="detail-stage" aria-busy="true">
+        <div className="detail-shell detail-skeleton">
+          <span className="sr-only">Loading event</span>
+          <span className="detail-skeleton__line detail-skeleton__line--back" />
+          <span className="detail-skeleton__block" />
+          <span className="detail-skeleton__line detail-skeleton__line--title" />
+          <span className="detail-skeleton__line" />
+          <span className="detail-skeleton__line detail-skeleton__line--short" />
+        </div>
+      </div>
+    );
   }
   if (error) {
-    return <DetailState title="This event did not load" retry={() => void loadEvent()}>The calendar request failed. You can retry without signing in.</DetailState>;
+    return <DetailState title="This event didn't load" retry={() => void loadEvent()}>Check your connection and try again.</DetailState>;
   }
   if (!event) {
-    return <DetailState title="This event is not available">It may have been removed, unpublished, or given a new calendar listing.</DetailState>;
+    return <DetailState title="This event isn't listed anymore">It may have ended, or the organizer took it down.</DetailState>;
   }
 
   const timeRange = formatTimeRange(formatEventTime(event.date), formatEventTime(event.endDate));
@@ -109,22 +121,14 @@ export default function EventDetailClient({ id }: { id: string }) {
 
               <EventDetailActions event={event} />
 
-              <dl className="detail-facts">
-                <div><dt>Date</dt><dd>{formatEventDate(event.date)}</dd></div>
-                <div><dt>Time</dt><dd>{timeRange || "Time to be confirmed"}</dd></div>
-                <div><dt>Venue</dt><dd>{event.location || "Venue to be confirmed"}</dd></div>
-                <div><dt>Town</dt><dd>{event.town || "Westfield area"}</dd></div>
-                <div><dt>Category</dt><dd>{event.category || "Community"}</dd></div>
-                <div><dt>Cost & audience</dt><dd>{costAndAge || "Not listed by the source"}</dd></div>
-              </dl>
-
-              <section className="detail-description" aria-labelledby="about-event">
-                <h2 id="about-event">Before you go</h2>
-                <p>
-                  Event details can change. Check the original listing before leaving,
-                  especially when registration, weather, or limited capacity may apply.
-                </p>
-              </section>
+              {(event.category || costAndAge) && (
+                // The date, time, venue, and town are already in the lines
+                // above; only facts not shown there belong here.
+                <dl className="detail-facts">
+                  {event.category && <div><dt>Category</dt><dd>{event.category}</dd></div>}
+                  {costAndAge && <div><dt>Cost & ages</dt><dd>{costAndAge}</dd></div>}
+                </dl>
+              )}
 
               <details className="detail-feedback">
                 <summary>Something wrong with this listing?</summary>
@@ -135,19 +139,19 @@ export default function EventDetailClient({ id }: { id: string }) {
 
           <aside className="detail-side" aria-label="Event source and location">
             <section className="detail-side-card">
-              <p className="eyebrow">Source & freshness</p>
-              <h2>Event source</h2>
+              <h2>Original listing</h2>
               <p>
                 {verified
-                  ? `Last verified ${verified.toLocaleString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}.`
-                  : "This listing is awaiting a recorded verification time."}
+                  ? `Checked ${verified.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric" })}. `
+                  : ""}
+                Details can change, so confirm before you go.
               </p>
               {event.sourceUrl ? (
                 <a href={event.sourceUrl} target="_blank" rel="noopener noreferrer" className="source-link">
                   View on {sourceHost} <span aria-hidden="true">↗</span>
                 </a>
               ) : (
-                <p className="source-unavailable">The original source link is not available.</p>
+                <p className="source-unavailable">The organizer&apos;s link isn&apos;t available.</p>
               )}
             </section>
 

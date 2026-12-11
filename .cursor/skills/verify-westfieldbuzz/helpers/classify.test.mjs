@@ -51,6 +51,19 @@ test("events page copy classification", () => {
   assert.equal(classifyEventsText("Plan what's next.\nNothing matches this view").state, "filtered-empty");
 });
 
+test("events page states from the current copy", () => {
+  assert.equal(classifyEventsText("Plan what's next.\nLoading events").state, "loading");
+  assert.equal(classifyEventsText("Plan what's next.\nThe calendar didn't load").state, "error");
+  assert.equal(classifyEventsText("Plan what's next.\nNothing listed yet").state, "empty");
+});
+
+test("rendered event cards mark a page populated without footer copy", () => {
+  const home = "What's on around Westfield this week.\nThis week, in order\n7:00 PM\nTown Center";
+  assert.equal(classifyHomepageText(home, { eventCards: 3 }).state, "populated");
+  assert.equal(classifyHomepageText(home).state, "shell");
+  assert.equal(classifyEventsText("Plan what's next.\n7:00 PM", { eventCards: 2 }).state, "populated");
+});
+
 test("cron probe: 401/503 are healthy; 200 is not", () => {
   assert.equal(classifyCronProbe(401, '{"error":"Unauthorized"}').ok, true);
   assert.equal(classifyCronProbe(503, '{"error":"CRON_SECRET is not configured"}').ok, true);

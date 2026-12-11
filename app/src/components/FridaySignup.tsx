@@ -5,19 +5,23 @@ import { useAuth } from "@/lib/auth";
 
 type SignupState = "idle" | "submitting" | "success" | "error";
 
+const IDLE_NOTE = "We'll send one email to confirm.";
+const GENERIC_ERROR = "Something went wrong. Please try again in a minute.";
+
 export function FridaySignup() {
   const { user } = useAuth();
   const [email, setEmail] = useState("");
   const [state, setState] = useState<SignupState>("idle");
-  const [message, setMessage] = useState("No account needed. Confirm once by email.");
+  const [message, setMessage] = useState(IDLE_NOTE);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setState("submitting");
     try {
       const normalizedEmail = email.trim().toLowerCase();
+      // The token only links a matching signed-in account; signup works without it.
       const token = user?.emailVerified && user.email?.trim().toLowerCase() === normalizedEmail
-        ? await user.getIdToken()
+        ? await user.getIdToken().catch(() => null)
         : null;
       const response = await fetch("/api/subscriptions", {
         method: "POST",
@@ -25,20 +29,33 @@ export function FridaySignup() {
         body: JSON.stringify({ email }),
       });
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.message ?? "Please try again.");
+      if (!response.ok) {
+        setState("error");
+        setMessage(typeof body.message === "string" && body.message ? body.message : GENERIC_ERROR);
+        return;
+      }
       setState("success");
-      setMessage("Check your inbox to confirm Friday's list.");
-    } catch (error) {
+    } catch {
       setState("error");
-      setMessage(error instanceof Error ? error.message : "Please try again.");
+      setMessage(GENERIC_ERROR);
     }
   }
 
   if (state === "success") {
     return (
       <div className="friday-signup friday-signup--success" role="status" aria-live="polite">
-        <strong>You&apos;re almost on Friday&apos;s list.</strong>
-        <small>{message}</small>
+        <strong>Check your inbox.</strong>
+        <small>
+          If {email.trim()} isn&apos;t on the list yet, a confirmation link is on its way. It works for 48 hours.
+          Not there? Check spam, or{" "}
+          <button
+            type="button"
+            className="friday-signup__retry"
+            onClick={() => { setState("idle"); setMessage(IDLE_NOTE); }}
+          >
+            use a different email
+          </button>.
+        </small>
       </div>
     );
   }
