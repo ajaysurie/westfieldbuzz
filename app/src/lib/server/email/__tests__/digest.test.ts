@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDigestEdition,
+  issueLabelFor,
   selectDigestEvents,
 } from "../digest";
 import {
@@ -77,5 +78,20 @@ describe("Friday digest editions", () => {
     expect(first).toEqual(second);
     expect(first.personalized).toBe(true);
     expect(first.eventIds).toEqual(["early", "local", "later"]);
+  });
+});
+
+describe("issueLabelFor", () => {
+  it("names a single day once", () => {
+    // Friday 7 AM and 7 PM Eastern on December 11, 2026.
+    expect(issueLabelFor(new Date("2026-12-11T12:00:00Z"), new Date("2026-12-12T00:00:00Z"))).toBe("December 11");
+  });
+
+  it("shortens a range inside one month", () => {
+    expect(issueLabelFor(new Date("2026-12-11T12:00:00Z"), new Date("2026-12-18T23:00:00Z"))).toBe("December 11 to 18");
+  });
+
+  it("names both months across a month boundary", () => {
+    expect(issueLabelFor(new Date("2026-12-28T12:00:00Z"), new Date("2027-01-03T18:00:00Z"))).toBe("December 28 to January 3");
   });
 });

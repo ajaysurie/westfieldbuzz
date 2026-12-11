@@ -9,6 +9,7 @@ import { FridaySignup } from "@/components/FridaySignup";
 import { getPublicEvents, type Event } from "@/lib/firestore";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
 import { weekendWindow } from "@/lib/events/weekend";
+import { hasEnded } from "@/lib/events/upcoming";
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
 
@@ -31,6 +32,7 @@ export default function WeekendPage() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [weekendOver, setWeekendOver] = useState(false);
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
 
@@ -38,7 +40,14 @@ export default function WeekendPage() {
     setLoading(true);
     setError(false);
     try {
-      setEvents(await getPublicEvents({ from: window.from, to: window.to, limit: 80 }));
+      const now = new Date();
+      const listed = await getPublicEvents({ from: window.from, to: window.to, limit: 80 });
+      const upcoming = listed.filter((event) => !hasEnded({
+        date: toDate(event),
+        endDate: event.endDate?.toDate?.() ?? null,
+      }, now));
+      setEvents(upcoming);
+      setWeekendOver(listed.length > 0 && upcoming.length === 0);
     } catch {
       setError(true);
     } finally {
@@ -76,9 +85,8 @@ export default function WeekendPage() {
           <div>
             <p className="eyebrow">Westfield + nearby · {window.label}</p>
             <h1>This weekend <em>around town.</em></h1>
-            <p>Everything happening Friday through Sunday, in order.</p>
           </div>
-          <img src="/header-events.png" alt="" aria-hidden="true" />
+          <img src="/header-events.webp" alt="" aria-hidden="true" />
         </div>
       </header>
 
@@ -87,31 +95,27 @@ export default function WeekendPage() {
 
         <section className="events-results" aria-labelledby="weekend-results-heading">
           <div className="events-results__heading">
-            <div>
-              <p className="eyebrow">Friday to Sunday</p>
-              <h2 id="weekend-results-heading">The weekend, in order</h2>
-            </div>
+            <h2 id="weekend-results-heading">Friday to Sunday, in order</h2>
             {!loading && !error && <span>{events.length} event{events.length === 1 ? "" : "s"}</span>}
           </div>
 
           {loading ? (
             <div className="state-panel" role="status" aria-live="polite">
               <span className="state-panel__mark" aria-hidden="true">•••</span>
-              <h3>Checking the latest event details</h3>
-              <p>Loading published events and their current statuses.</p>
+              <h3>Loading the weekend</h3>
             </div>
           ) : error ? (
             <div className="state-panel state-panel--error" role="alert">
               <span className="state-panel__mark" aria-hidden="true">!</span>
-              <h3>The weekend did not load</h3>
-              <p>This is a loading problem, not an empty weekend. Try the request again.</p>
+              <h3>The weekend didn&apos;t load</h3>
+              <p>Check your connection and try again.</p>
               <button type="button" onClick={() => void loadEvents()}>Try again</button>
             </div>
           ) : dayGroups.length === 0 ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
-              <h3>Nothing listed for this weekend yet</h3>
-              <p>The calendar may still be filling in. The full agenda covers further out.</p>
+              <h3>{weekendOver ? "That's a wrap for this weekend" : "Nothing listed for this weekend yet"}</h3>
+              <p>{weekendOver ? "Next week's events are already on the calendar." : "Events usually show up a few weeks ahead. The calendar goes further out."}</p>
               <Link href="/events">Open the calendar</Link>
             </div>
           ) : (
@@ -121,7 +125,7 @@ export default function WeekendPage() {
                   <h3 id={`weekend-day-${date}`}>{dayHeading(date)}</h3>
                   <div className="agenda-day__events">
                     {dayEvents.map((event) => (
-                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} />
+                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />
                     ))}
                   </div>
                 </section>
@@ -131,11 +135,11 @@ export default function WeekendPage() {
         </section>
 
         <p className="events-source-note">
-          This is the same list that lands in your inbox Friday morning. <Link href="/events">Browse further ahead on the calendar</Link> or <Link href="/search">describe what you&apos;re in the mood for</Link>.
+          Want more? <Link href="/events">Browse further ahead on the calendar</Link> or <Link href="/search">describe what you&apos;re in the mood for</Link>.
         </p>
 
         <section className="friday-strip weekend-signup" aria-label="Friday email signup">
-          <div><p className="eyebrow">Friday email</p><h2>Get this list in your inbox.</h2><p>A short list of local events every Friday.</p></div>
+          <div><p className="eyebrow">Friday email</p><h2>Plan next weekend, too.</h2><p>A short list of local events, every Friday morning. Free.</p></div>
           <FridaySignup />
         </section>
       </div>

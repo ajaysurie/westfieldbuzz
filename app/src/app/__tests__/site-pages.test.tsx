@@ -29,8 +29,8 @@ describe("sources and agents pages", () => {
     const html = renderToStaticMarkup(<SubscribePage />);
     expect(html).toContain("Plan your weekend.");
     expect(html).toContain('aria-label="Friday email signup"');
-    expect(html).toContain("Fridays, morning");
-    expect(html).toContain("One click, in every email");
+    expect(html).toContain("Friday mornings");
+    expect(html).toContain("Unsubscribe link in every email");
     expect(subscribeMetadata.alternates?.canonical).toBe("/subscribe");
   });
 

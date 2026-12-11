@@ -10,17 +10,19 @@ export const WEEK_HEADING = /This week, in order/;
 // there is no client loading or error copy in its markup — a fetch failure
 // surfaces as a Next error page caught by FATAL_MARKERS.
 export const WEEK_EMPTY = /No events listed this week/;
+// Cards no longer print a footer line; drive.mjs passes the rendered card
+// count. The copy markers stay for deployments that still print them.
 export const EVENT_CARD_FOOTER = /Verified |Source verification pending|Event details/;
 
 export const EVENTS_H1 = /Plan what's next/;
-export const EVENTS_LOADING = /Checking the latest event details/;
-export const EVENTS_ERROR = /The calendar did not load/;
-export const EVENTS_EMPTY = /No published events yet/;
+export const EVENTS_LOADING = /Loading events|Checking the latest event details/;
+export const EVENTS_ERROR = /The calendar didn't load|The calendar did not load/;
+export const EVENTS_EMPTY = /Nothing listed yet|No published events yet/;
 export const EVENTS_FILTER_EMPTY = /Nothing matches this view|No events on /;
 
 export const FATAL_MARKERS = /couldn't check|Something went wrong|Application error|Internal Server Error/i;
 
-export function classifyHomepageText(text) {
+export function classifyHomepageText(text, { eventCards = 0 } = {}) {
   if (typeof text !== "string" || text.trim().length === 0) {
     return { surface: "homepage", state: "unknown", reason: "empty-body" };
   }
@@ -30,7 +32,7 @@ export function classifyHomepageText(text) {
   if (WEEK_EMPTY.test(text)) {
     return { surface: "homepage", state: "empty", reason: "no-published-events-this-week" };
   }
-  if (EVENT_CARD_FOOTER.test(text) || /agenda-day/.test(text)) {
+  if (eventCards > 0 || EVENT_CARD_FOOTER.test(text) || /agenda-day/.test(text)) {
     return { surface: "homepage", state: "populated", reason: "this-week-agenda-has-events" };
   }
   if (HOMEPAGE_H1.test(text) && WEEK_HEADING.test(text)) {
@@ -39,14 +41,15 @@ export function classifyHomepageText(text) {
   return { surface: "homepage", state: "unknown", reason: "unrecognized-copy" };
 }
 
-export function classifyEventsText(text) {
+export function classifyEventsText(text, { eventCards = 0 } = {}) {
   if (typeof text !== "string" || text.trim().length === 0) {
     return { surface: "events", state: "unknown", reason: "empty-body" };
   }
   if (EVENTS_ERROR.test(text) || FATAL_MARKERS.test(text)) {
     return { surface: "events", state: "error", reason: "calendar-load-failed" };
   }
-  if (EVENTS_LOADING.test(text) && !EVENTS_EMPTY.test(text) && !EVENT_CARD_FOOTER.test(text)) {
+  const hasCards = eventCards > 0 || EVENT_CARD_FOOTER.test(text);
+  if (EVENTS_LOADING.test(text) && !EVENTS_EMPTY.test(text) && !hasCards) {
     return { surface: "events", state: "loading", reason: "still-checking-details" };
   }
   if (EVENTS_EMPTY.test(text)) {
@@ -55,7 +58,7 @@ export function classifyEventsText(text) {
   if (EVENTS_FILTER_EMPTY.test(text)) {
     return { surface: "events", state: "filtered-empty", reason: "filters-or-day-have-no-matches" };
   }
-  if (EVENT_CARD_FOOTER.test(text)) {
+  if (hasCards) {
     return { surface: "events", state: "populated", reason: "agenda-has-event-cards" };
   }
   if (EVENTS_H1.test(text)) {

@@ -18,7 +18,7 @@ Baseline for `verify-westfieldbuzz`. Read with `SKILL.md`. Paths are from repo r
 2. Prefer `app/e2e/smoke.spec.ts` when the claim is "this deployment renders public routes." Set `E2E_BASE_URL`.
 3. Prefer `helpers/drive.mjs --feature <id>` when the claim is a mapped user feature and you need screenshots/traces.
 4. Locators live in `helpers/selectors.mjs`. Copy them; do not invent CSS from memory.
-5. Production is shared. GET and browse only. No Friday form submit, no login, no `/api/subscriptions` POST, no `/suggest` submit.
+5. Production is shared. GET and browse only. No Friday form submit, no login, no `/api/subscriptions` POST, no `/feedback` submit.
 6. Two browsers against production read-only is allowed. Two Playwright runs against the **same local** lock instance is not — finish or cleanup first (`helpers/launch.mjs` refuses a second lock on the same port).
 
 ## Proof / skip reporting
@@ -30,9 +30,9 @@ Record in the artifact `drive.json` and in the PR/agent report:
 - **Action** (goto, click named control, fill named field).
 - **Resulting state** using classify language: `populated` | `empty` | `error` | `filtered-empty` | `parser-fallback` | `no-matches` | `results`.
 - **Evidence paths** that still exist after cleanup.
-- **Skip** only when doctor forbids the target, or the feature requires a session (`/admin`, `/suggest`, `/account`) and you have no test user. Write `skipped: <reason>`. Do not skip an empty agenda — report `empty`.
+- **Skip** only when doctor forbids the target, or the feature requires a session (`/admin`, `/account`) and you have no test user. Write `skipped: <reason>`. Do not skip an empty agenda — report `empty`.
 
-A load error (`The calendar did not load` on `/events`, or a Next `Application error` page anywhere) is a failed drive, not an empty feed.
+A load error (`The calendar didn't load` on `/events`, or a Next `Application error` page anywhere) is a failed drive, not an empty feed.
 
 ## Feature list
 
@@ -44,4 +44,4 @@ A load error (`The calendar did not load` on `/events`, or a Next `Application e
 | [friday-subscribe.md](./friday-subscribe.md) | `#friday-list` email signup + confirm/unsubscribe routes |
 | [events-feed.md](./events-feed.md) | Empty vs populated inventory; cron default-off probes |
 
-Secondary, not mapped as primary files: `/directory`, `/login`, `/admin` gate (covered by `app/e2e/smoke.spec.ts` for `/directory` and `/admin`).
+Secondary, not mapped as primary files: `/login`, `/admin` gate (covered by `app/e2e/smoke.spec.ts` for `/admin`).

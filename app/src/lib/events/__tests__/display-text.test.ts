@@ -3,6 +3,7 @@ import {
   cleanDescription,
   cleanLocation,
   cleanTitle,
+  clipAtWord,
   formatTimeRange,
   townSuffix,
 } from "@/lib/events/display-text";
@@ -10,7 +11,7 @@ import {
 describe("cleanDescription", () => {
   it("strips HTML tags, escaped newlines, and entities", () => {
     expect(cleanDescription("<p>(ages 3-5 with an adult) Wonder &amp; respect [&hellip;]</p>\\n"))
-      .toBe("(ages 3-5 with an adult) Wonder & respect […]");
+      .toBe("(ages 3-5 with an adult) Wonder & respect…");
   });
 
   it("strips tags that were entity-escaped", () => {
@@ -61,16 +62,33 @@ describe("cleanTitle", () => {
     expect(cleanTitle("LIVE AT THE UCPAC WITH A DJ")).toBe("Live at the UCPAC with a DJ");
   });
 
+  it("keeps letters after digits in the same word", () => {
+    expect(cleanTitle("FILM SOCIETY: 35MM PRINT OF A 1970S CLASSIC")).toBe("Film Society: 35mm Print of a 1970s Classic");
+    expect(cleanTitle("4TH ANNUAL HOLIDAY STROLL")).toBe("4th Annual Holiday Stroll");
+  });
+
   it("leaves mixed-case and short titles alone", () => {
     expect(cleanTitle("THE VAN PELT record release show w/ Quiz Show")).toBe("THE VAN PELT record release show w/ Quiz Show");
     expect(cleanTitle("YMCA 5K")).toBe("YMCA 5K");
   });
 });
 
+describe("clipAtWord", () => {
+  it("leaves short text alone", () => {
+    expect(clipAtWord("Live jazz downtown", 40)).toBe("Live jazz downtown");
+  });
+
+  it("cuts at a word boundary and adds an ellipsis", () => {
+    expect(clipAtWord("Join us for a festive afternoon of carols, cocoa, and crafts", 40))
+      .toBe("Join us for a festive afternoon of…");
+  });
+});
+
 describe("formatTimeRange", () => {
   it("labels midnight-to-11:59 PM spans as all day", () => {
     expect(formatTimeRange("12:00 AM", "11:59 PM")).toBe("All day");
-    expect(formatTimeRange("12:00 AM", "")).toBe("12:00 AM");
+    expect(formatTimeRange("12:00 AM", "")).toBe("Time TBA");
+    expect(formatTimeRange("12:00 AM", "12:00 AM")).toBe("Time TBA");
     expect(formatTimeRange("12:00 AM", "2:00 AM")).toBe("12:00 AM\u20132:00 AM");
   });
 

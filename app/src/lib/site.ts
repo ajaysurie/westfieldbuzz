@@ -5,5 +5,8 @@
  */
 export const SITE_ORIGIN = "https://www.westfieldbuzz.com";
 
+/** The town the site is about; it leads lists of towns. */
+export const HOME_TOWN = "Westfield";
+
 /** Public contact address; Cloudflare Email Routing forwards it to Ajay. */
 export const CONTACT_EMAIL = "hello@westfieldbuzz.com";

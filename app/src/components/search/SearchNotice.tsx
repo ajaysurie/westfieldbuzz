@@ -12,8 +12,8 @@ export default function SearchNotice({
   return (
     <div className="grid gap-3">
       {result.fallbackUsed && (
-        <div className="rounded-xl border-l-4 border-gold bg-gold/10 px-4 py-3 text-sm text-ink-light" role="status">
-          We used local date, category, and keyword matching because the language parser was unavailable. You can still edit the filters or browse the calendar.
+        <div className="rounded-xl border-l-4 border-gold bg-gold/10 px-4 py-3 text-sm text-ink-light" role="status" data-search-fallback="">
+          These are simple keyword matches for now. Try other words, or browse the calendar.
         </div>
       )}
       {result.ambiguities.map((ambiguity) => (

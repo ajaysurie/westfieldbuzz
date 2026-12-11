@@ -21,6 +21,13 @@ describe("Nav", () => {
     expect(link).not.toHaveAttribute("aria-current");
   });
 
+  it("gives the call-to-action style to Get the list and nothing else", () => {
+    pathname.value = "/";
+    const { container } = render(<Nav />);
+    const ctas = Array.from(container.querySelectorAll(".site-nav__links .site-nav__cta"));
+    expect(ctas.map((link) => link.textContent)).toEqual(["Get the list"]);
+  });
+
   it("marks Get the list as current on the signup page and its confirmation steps", () => {
     for (const path of ["/subscribe", "/subscribe/confirmed"]) {
       pathname.value = path;

@@ -7,8 +7,8 @@ The home route `/` (`app/src/app/page.tsx`) is the events-first landing: a week 
 ## Sub-features
 
 - Hero copy and `#home-search` (`form.event-search-form`, submit `aria-label="Search local events"`, `minLength={2} required`). Starter chips under `[aria-label="Suggested searches"]` (`Rainy-day ideas for kids`, `Free this weekend`, `A low-key date night`) store a sessionStorage handoff and go to `/search`.
-- Week preview `#week-heading` inside `section[aria-labelledby="week-heading"]`. Two states only: populated (`article.event-card` with `a.event-card__title` and footer `Verified …` or `Source verification pending`, capped at 4 day-groups) or empty (`No events listed this week` + `See the full calendar for events later this month.` + link `Browse the calendar` → `/events`, inside `div.state-panel`).
-- Link `Open the full calendar` → `/events`.
+- Week preview `#week-heading` inside `section[aria-labelledby="week-heading"]`. Two states only: populated (`article.event-card` with `a.event-card__title`, the time and the venue; at most 4 day-groups of 5 cards each, with a `Show {n} more` button per busy day) or empty (`No events listed this week` + `See the full calendar for events later this month.` + link `Browse the calendar` → `/events`, inside `div.state-panel`).
+- Link `Full calendar` → `/events`.
 - Friday strip `#friday-list` / `#friday-heading` with `FridaySignup`.
 
 ## How to get to it (user POV)
@@ -30,5 +30,5 @@ Manual locators: `getByRole('heading', { level: 1, name: /What's on around Westf
 - Agenda is **server-rendered** (`force-dynamic`, `getPublicEvents` awaited in `page.tsx`). A Firestore failure throws to the Next error page, not an in-page error panel — `classify.mjs` treats only `FATAL_MARKERS` copy as `error`.
 - The window is today + 8 days, not a calendar week, and at most 4 day-groups render.
 - Empty week ≠ load error. Do not "fix" ingest or rewrite hero copy in a verify-only change.
-- Smoke `text=Verified` is the card footer `Verified {date}` from `lastVerifiedAt`, not `EventStatusBadge` (that says Scheduled/Cancelled/…). Pending cards say `Source verification pending`.
+- Cards in day groups show only the time (the day heading carries the date). Events that already ended today are not listed.
 - `signInWithPopup` vs redirect is irrelevant here; home is public.

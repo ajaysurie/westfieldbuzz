@@ -529,22 +529,6 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
   },
   {
     ...STANDARD_FETCH,
-    id: "great-awakening-eventbrite",
-    name: "Great Awakening Brewing Company",
-    type: "eventbrite-organizer",
-    // Westfield brewery/taproom; "Top Organizer" with 420 total events and a
-    // high cadence (trivia, live music, several events/month).
-    url: "https://www.eventbrite.com/o/great-awakening-brewing-company-56039992073",
-    town: "Westfield",
-    autoApprove: true,
-    group: "nearby-venues",
-    allowedHosts: ["eventbrite.com", "www.eventbrite.com"],
-    expectedContentTypes: ["text/html", "application/xhtml+xml"],
-    expectedLayoutMarker: '"upcomingEvents"',
-    minimumExpectedEvents: 0,
-  },
-  {
-    ...STANDARD_FETCH,
     id: "streetfairs-eventbrite",
     name: "StreetFairs.org",
     type: "eventbrite-organizer",
@@ -716,7 +700,6 @@ const CATEGORY_MAP: Record<string, EventCategory> = {
   "Westfield Area YMCA": "Sports & Recreation",
   "Union County Cultural Events": "Arts & Culture",
   "Fanwood Memorial Library": "Community",
-  "Great Awakening Brewing Company": "Music",
   "StreetFairs.org": "Community",
   "CDC Theatre": "Entertainment",
   "Westfield Community Players": "Entertainment",

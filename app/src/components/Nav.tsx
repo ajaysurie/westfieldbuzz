@@ -34,7 +34,7 @@ export default function Nav() {
     { href: "/", label: "This week", active: pathname === "/" },
     { href: "/weekend", label: "Weekend", active: pathname === "/weekend" },
     { href: "/events", label: "Calendar", active: pathname.startsWith("/events") },
-    { href: "/subscribe", label: "Get the list", active: pathname.startsWith("/subscribe") },
+    { href: "/subscribe", label: "Get the list", active: pathname.startsWith("/subscribe"), cta: true },
   ];
 
   return (
@@ -46,7 +46,13 @@ export default function Nav() {
       <ul className="site-nav__links">
         {links.map((link) => (
           <li key={link.href}>
-            <Link href={link.href} aria-current={link.active ? "page" : undefined}>{link.label}</Link>
+            <Link
+              href={link.href}
+              className={link.cta ? "site-nav__cta" : undefined}
+              aria-current={link.active ? "page" : undefined}
+            >
+              {link.label}
+            </Link>
           </li>
         ))}
         {user && (

@@ -36,12 +36,19 @@ describe("event source registry", () => {
     });
   });
 
+  it("leaves out Great Awakening Brewing, which is in Westfield, Massachusetts", () => {
+    // Its Eventbrite listings are at 77 Mill Street, Westfield, MA 01085. The
+    // source was added as a Westfield, NJ venue, and every event it brought in
+    // was shown as a Westfield, NJ event.
+    expect(sourceById("great-awakening-eventbrite")).toBeUndefined();
+    expect(EVENT_SOURCES.some((source) => /great awakening/i.test(source.name))).toBe(false);
+  });
+
   it("pins the Sept 2026 source-expansion sweep to their hosts and auto-approves", () => {
     const ids = [
       "ymca-westfield-llm",
       "ucnj-cultural-llm",
       "fanwood-library-llm",
-      "great-awakening-eventbrite",
       "streetfairs-eventbrite",
       "cdc-theatre-llm",
       "wcp-theatre-llm",
@@ -66,7 +73,7 @@ describe("event source registry", () => {
       type: "llm-extract",
       group: "core-libraries",
     });
-    for (const id of ["great-awakening-eventbrite", "streetfairs-eventbrite"]) {
+    for (const id of ["streetfairs-eventbrite"]) {
       expect(sourceById(id)).toMatchObject({
         type: "eventbrite-organizer",
         autoApprove: true,

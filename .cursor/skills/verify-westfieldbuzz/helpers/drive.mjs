@@ -48,12 +48,13 @@ async function waitForHomepageSettled(page) {
   await page.getByRole("heading", { level: 1, name: COPY.homeH1 }).waitFor({ timeout: 20_000 });
   await page.locator(SELECTORS.weekHeading).waitFor({ timeout: 20_000 });
   const deadline = Date.now() + 25_000;
+  const cards = () => page.locator(SELECTORS.eventCard).count();
   let text = await page.locator("body").innerText();
-  let classification = classifyHomepageText(text);
+  let classification = classifyHomepageText(text, { eventCards: await cards() });
   while (classification.state === "loading" && Date.now() < deadline) {
     await page.waitForTimeout(500);
     text = await page.locator("body").innerText();
-    classification = classifyHomepageText(text);
+    classification = classifyHomepageText(text, { eventCards: await cards() });
   }
   return { text, classification };
 }
@@ -98,12 +99,13 @@ async function driveEvents(page, outDir, baseUrl) {
   await page.getByRole("heading", { level: 1, name: COPY.eventsH1 }).waitFor({ timeout: 20_000 });
   await page.getByRole("button", { name: "Agenda" }).waitFor({ timeout: 20_000 });
   const deadline = Date.now() + 25_000;
+  const cards = () => page.locator(SELECTORS.eventCard).count();
   let text = await page.locator("body").innerText();
-  let classification = classifyEventsText(text);
+  let classification = classifyEventsText(text, { eventCards: await cards() });
   while (classification.state === "loading" && Date.now() < deadline) {
     await page.waitForTimeout(500);
     text = await page.locator("body").innerText();
-    classification = classifyEventsText(text);
+    classification = classifyEventsText(text, { eventCards: await cards() });
   }
   await page.screenshot({ path: path.join(outDir, "events-agenda.png"), fullPage: true });
 
@@ -142,7 +144,8 @@ async function driveSearch(page, outDir, baseUrl) {
   await page.waitForTimeout(20_000);
   const text = await page.locator("body").innerText();
   await page.screenshot({ path: path.join(outDir, "search.png"), fullPage: true });
-  const parserFellBack = text.includes(COPY.parserUnavailable);
+  const parserFellBack = text.includes(COPY.parserUnavailable)
+    || (await page.locator(SELECTORS.searchFallback).count()) > 0;
   const checked = COPY.eventsChecked.test(text);
   const noMatches = /No exact matches yet/.test(text);
   const ok = !/Application error|Internal Server Error/i.test(text) && (checked || noMatches || parserFellBack);

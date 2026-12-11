@@ -3,38 +3,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getPublishedEventById } from "@/lib/server/event-query/firestore-event-repository";
 import { eventCategoryImage } from "@/lib/event-categories";
+import { townSuffix } from "@/lib/events/display-text";
+import { previewWhen } from "@/lib/seo/event-preview";
 import type { SearchableEvent } from "@/lib/search/event-retrieval";
 
 export const alt = "An event on the Westfield Buzz calendar";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-function formatWhen(event: SearchableEvent): string {
-  const date = new Date(event.date);
-  if (Number.isNaN(date.getTime())) return "";
-  const day = date.toLocaleDateString("en-US", {
-    timeZone: "America/New_York",
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-  const time = date.toLocaleTimeString("en-US", {
-    timeZone: "America/New_York",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return `${day} · ${time}`;
-}
-
-function verifiedLabel(event: SearchableEvent): string {
-  const date = new Date(event.lastVerifiedAt);
-  if (Number.isNaN(date.getTime())) return "";
-  return `Verified ${date.toLocaleDateString("en-US", {
-    timeZone: "America/New_York",
-    month: "short",
-    day: "numeric",
-  })}`;
-}
 
 function toDataUri(bytes: ArrayBuffer | Buffer, contentType: string): string {
   const base64 = Buffer.from(new Uint8Array(bytes)).toString("base64");
@@ -63,9 +39,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const background = await backgroundImage(event);
 
   const title = event?.title ?? "What's on around Westfield";
-  const when = event ? formatWhen(event) : "";
-  const place = event ? [event.location, event.town].filter(Boolean).join(" · ") : "";
-  const verified = event ? verifiedLabel(event) : "";
+  const when = event ? previewWhen(event) : "";
+  const place = event ? [event.location, townSuffix(event.location, event.town)].filter(Boolean).join(" · ") : "";
 
   return new ImageResponse(
     (
@@ -126,7 +101,6 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             }}
           >
             <span>westfieldbuzz.com</span>
-            {verified && <span>{verified}</span>}
           </div>
         </div>
       </div>

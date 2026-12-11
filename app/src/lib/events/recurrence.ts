@@ -41,10 +41,14 @@ function localParts(date: Date): { day: string; weekday: number; minutes: number
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Returns event id to label ("Every Tuesday" when occurrences share a weekday,
- * "Weekly" otherwise). An event qualifies when it recurs on at least two
- * distinct days within ~90 minutes of the same start time.
+ * Returns event id to label. "Every Tuesday" when occurrences share a weekday.
+ * Repeats on other weekdays are not weekly (a Saturday and Sunday fair), so
+ * those say "Also Sunday" when every day falls in the same Monday-to-Sunday
+ * week, and "Multiple days" otherwise. An event qualifies when it recurs on at least
+ * two distinct days within ~90 minutes of the same start time.
  */
 export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, string> {
   const groups = new Map<string, RecurrenceInput[]>();
@@ -80,7 +84,24 @@ export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, s
       const first = parts[0].minutes;
       const distinctDays = new Set(parts.map((part) => part.day)).size >= 2;
       if (distinctDays && parts.every((part) => Math.abs(part.minutes - first) <= 90)) {
-        for (const event of group) labels.set(event.id, "Weekly");
+        // "Also Thursday" must mean this week's Thursday, so every occurrence
+        // has to fall in the same Monday-to-Sunday Eastern week (which keeps
+        // a Saturday and Sunday together).
+        const weekOf = (part: { day: string; weekday: number }) => {
+          const monday = new Date(`${part.day}T12:00:00Z`);
+          monday.setTime(monday.getTime() - ((part.weekday + 6) % 7) * DAY_MS);
+          return monday.toISOString().slice(0, 10);
+        };
+        const sameWeek = new Set(parts.map(weekOf)).size === 1;
+        group.forEach((event, index) => {
+          const otherDays = [...new Set(parts
+            .filter((part) => part.day !== parts[index].day)
+            .sort((left, right) => left.day.localeCompare(right.day))
+            .map((part) => WEEKDAYS[part.weekday]))];
+          labels.set(event.id, sameWeek && otherDays.length <= 2
+            ? `Also ${otherDays.join(" & ")}`
+            : "Multiple days");
+        });
       }
     }
   }

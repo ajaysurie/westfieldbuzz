@@ -23,11 +23,26 @@ describe("event page query windows", () => {
       month: 7,
       year: 2026,
       selectedDate: "2026-08-15",
+      now: new Date(2026, 6, 1, 9),
     });
 
     expect(range.from).toEqual(new Date(2026, 6, 26));
     expect(range.to.getFullYear()).toBe(2026);
     expect(range.to.getMonth()).toBe(8);
     expect(range.to.getDate()).toBe(5);
+  });
+
+  it("starts the current month at today so past events cannot fill the limit", () => {
+    const range = publicEventQueryRange({
+      view: "calendar",
+      month: 11,
+      year: 2026,
+      selectedDate: null,
+      now: new Date(2026, 11, 10, 23),
+    });
+
+    expect(range.from).toEqual(new Date(2026, 11, 10));
+    expect(range.to.getMonth()).toBe(0);
+    expect(range.to.getDate()).toBe(9);
   });
 });

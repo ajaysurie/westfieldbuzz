@@ -315,7 +315,7 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
         <div className="mx-auto mb-5 max-w-[920px]">
           <p className="text-[0.65rem] font-bold uppercase tracking-[.16em] text-gold">Search what’s happening</p>
           <h1 className="mt-1 font-[family-name:var(--font-display)] text-4xl leading-tight text-ink max-sm:text-3xl">Describe the outing you have in mind.</h1>
-          <p className="mt-2 max-w-2xl text-sm text-ink-light">Dates, ages, budget, location, or just a mood. We interpret the request, then match only stored event facts.</p>
+          <p className="mt-2 max-w-2xl text-sm text-ink-light">Dates, ages, budget, location, or just a mood.</p>
         </div>
         <SearchForm value={query} onChange={setQuery} onSubmit={submitInitial} loading={loading} />
         {result && (
@@ -327,7 +327,7 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
               appliedPreferenceFields={result.appliedPreferenceFields}
             />
             <span className="search-provenance ml-auto" title={`${result.meta.matchedCount} matched`}>
-              ✓ {result.meta.candidateCount} events checked
+              {result.meta.candidateCount} events searched
             </span>
           </div>
         )}

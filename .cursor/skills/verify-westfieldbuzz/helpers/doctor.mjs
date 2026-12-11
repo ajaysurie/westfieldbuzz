@@ -52,7 +52,7 @@ async function main() {
       action: "doctor",
       mode: "production-readonly",
       isolation: "shared-public-deployment",
-      allowed: "read-only public GET and Playwright. Never POST /api/subscriptions, never /suggest submit, never login, never send CRON_SECRET, never enable ingest flags",
+      allowed: "read-only public GET and Playwright. Never POST /api/subscriptions, never /feedback submit, never login, never send CRON_SECRET, never enable ingest flags",
       target: requested,
       http: { status: home.status, shell: looksLikeAppShell(home.text), bytes: home.text.length },
       cronProbe,

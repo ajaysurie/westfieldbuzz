@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import EventDetailClient from "./EventDetailClient";
 import { getPublishedEventById } from "@/lib/server/event-query/firestore-event-repository";
 import { buildEventJsonLd } from "@/lib/seo/event-jsonld";
+import { clipAtWord, townSuffix } from "@/lib/events/display-text";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -24,9 +25,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       return { title: "Event not available", robots: { index: false } };
     }
     const when = eventWhen(event.date);
-    const place = [event.location, event.town].filter(Boolean).join(", ");
+    const place = [event.location, townSuffix(event.location, event.town)].filter(Boolean).join(", ");
     const description = event.description
-      ? event.description.slice(0, 180)
+      ? clipAtWord(event.description, 180)
       : `${when} · ${place || "Around Westfield"}`;
     return {
       title: event.title,

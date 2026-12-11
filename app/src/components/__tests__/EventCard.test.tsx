@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Timestamp } from "firebase/firestore";
 import type { Event } from "@/lib/firestore";
 import EventCard from "../EventCard";
@@ -30,11 +30,12 @@ const event = (overrides: Partial<Event> = {}): Event => ({
 });
 
 describe("EventCard", () => {
-  it("links the title and image to the canonical event route", () => {
+  it("is one link to the canonical event route", () => {
     render(<EventCard event={event()} />);
-    const links = screen.getAllByRole("link", { name: /Downtown Jazz Night|View Downtown Jazz Night/ });
-    expect(links).toHaveLength(2);
-    expect(links.every((link) => link.getAttribute("href") === "/events/evt-1")).toBe(true);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/events/evt-1");
+    expect(links[0]).toHaveTextContent("Downtown Jazz Night");
   });
 
   it("renders source-backed date, venue, category, and description", () => {
@@ -71,9 +72,29 @@ describe("EventCard", () => {
     expect(container.querySelector(".event-card__time-tile")?.textContent).toBe("7:00 PM");
   });
 
+  it("shows the start time instead of an empty tile when the photo fails", () => {
+    const { container } = render(<EventCard event={event({ imageUrl: "https://cdn.example.com/broken.jpg" })} />);
+    const photo = container.querySelector("img.event-card__photo");
+    expect(photo).not.toBeNull();
+    fireEvent.error(photo!);
+    expect(container.querySelector("img.event-card__photo")).toBeNull();
+    expect(container.querySelector(".event-card__time-tile")?.textContent).toBe("7:00 PM");
+  });
+
+  it("leaves the date to the day heading in grouped lists", () => {
+    render(<EventCard event={event()} showDate={false} />);
+    expect(screen.getByText("7:00 PM–9:00 PM")).toBeInTheDocument();
+    expect(screen.queryByText(/Friday, August 21/)).not.toBeInTheDocument();
+  });
+
+  it("skips a description that only repeats the title", () => {
+    render(<EventCard event={event({ title: "Frozen – A Sensory Friendly Movie Experience", description: "Frozen – A Sensory Friendly Movie…" })} />);
+    expect(screen.queryByText("Frozen – A Sensory Friendly Movie…")).not.toBeInTheDocument();
+  });
+
   it("does not repeat the town when the venue already names it", () => {
-    render(<EventCard event={event({ location: "270 East Broad Street Westfield NJ 07090" })} />);
-    expect(screen.getByText("270 East Broad Street Westfield NJ 07090").parentElement?.textContent)
+    const { container } = render(<EventCard event={event({ location: "270 East Broad Street Westfield NJ 07090" })} />);
+    expect(container.querySelector(".event-card__where")?.textContent)
       .toBe("270 East Broad Street Westfield NJ 07090");
   });
 });

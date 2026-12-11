@@ -14,18 +14,20 @@ Read this file cold. Invoke the helpers by path. Do not invent a second browser 
 Primary (what a visitor actually uses without an account):
 
 - `/` this-week agenda, `#home-search`, `#friday-list` signup
+- `/weekend` Friday-to-Sunday agenda
+- `/subscribe` Friday email page (nav **Get the list**)
 - `/events` agenda (default) and `/events?view=calendar`
 - `/events/[id]` event detail
 - `/search` sentence search (`#event-search`)
 - `/privacy`, `/data-deletion`
 
-Rest (reachable, not primary nav — `Nav.tsx` is This week / Calendar / Get the list only):
+Rest (reachable, not primary nav — `Nav.tsx` is This week / Weekend / Calendar / Get the list):
 
-- `/directory` leftover business directory (`PageHeader` title "All Providers")
+- `/feedback` suggest an event or a fix, `/sources`, `/agents`
 - `/login` Google + email-link (`Save your Westfield Buzz`)
-- `/account`, `/admin`, `/admin/events`, `/admin/sources`, `/admin/suggestions` (gated)
-- `/suggest` (AuthGate → `/login`)
+- `/account`, `/admin`, `/admin/events`, `/admin/sources`, `/admin/subscribers`, `/admin/feedback` (gated)
 - `/subscribe/confirm`, `/subscribe/confirmed`, `/unsubscribe` (token email flows)
+- The business directory, `/directory` and `/suggest` were removed (#15); they 404.
 - Cron HTTP: `/api/cron/ingest?group=…`, `/api/cron/discover`, `/api/cron/freshness-watchdog`, `/api/cron/friday-digest` (not a user page; user-visible effect is empty vs populated agenda)
 
 ## Run
@@ -108,8 +110,9 @@ Doctor does **not** classify client-rendered agenda state. That is Playwright (`
 
 ```bash
 # Post-deploy smoke (app/e2e/smoke.spec.ts). Skips unless E2E_BASE_URL is set.
-# Covers /, /events, /search, /directory, /privacy, /data-deletion, agenda "Verified",
-# search sentence, cron ingest unauthenticated, /admin sign-in gate.
+# Covers /, /events, /weekend, /search, /subscribe, /privacy, /data-deletion, an event
+# card on /events and on the month calendar, search without the keyword fallback,
+# cron ingest unauthenticated, /admin sign-in gate.
 cd app && E2E_BASE_URL="$VERIFY_BASE_URL" npx playwright test
 ```
 
@@ -130,7 +133,7 @@ Real selectors (see `helpers/selectors.mjs` and feature files):
 | Primary nav | `nav[aria-label="Primary navigation"]` |
 | This week | `a[href="/"]` in that nav |
 | Calendar | `a[href="/events"]` in that nav |
-| Get the list | `a[href="/#friday-list"]` |
+| Get the list | `a.site-nav__cta[href="/subscribe"]` (the only filled nav pill) |
 | Home search | `#home-search` in `form.event-search-form` |
 | Week heading | `#week-heading` |
 | Event card | `article.event-card` |
@@ -139,9 +142,10 @@ Real selectors (see `helpers/selectors.mjs` and feature files):
 | Sentence search | `#event-search` then `getByRole('button', { name: 'Search' })` |
 | Friday email | `#friday-email` in `form[aria-label="Friday email signup"]` |
 | Interpreted chips | `[aria-label="Interpreted search filters"]` |
-| Provenance | `.search-provenance` (`events checked`) |
+| Provenance | `.search-provenance` (`{n} events searched`) |
+| Keyword fallback | `[data-search-fallback]` (present only when the model parser was unavailable) |
 
-Do not submit `#friday-email` on production. Do not click Continue with Google on production. Empty agenda (`No events listed this week` / `No published events yet`) is an **observation**, not a prompt to change ingest or copy.
+Do not submit `#friday-email` on production. Do not click Continue with Google on production. Empty agenda (`No events listed this week` / `Nothing listed yet`) is an **observation**, not a prompt to change ingest or copy.
 
 ## Evidence
 
