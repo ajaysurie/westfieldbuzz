@@ -90,12 +90,14 @@ export default function EventDetailClient({ id }: { id: string }) {
   const statusProps = { status: event.status, availability: event.availability, freshness: event.freshnessStatus };
   const hasPhoto = typeof event.imageUrl === "string" && /^https?:\/\//i.test(event.imageUrl);
   const verified = dateValue(event.lastVerifiedAt);
-  const sourceHost = event.sourceUrl
+  // Some feeds send a relative path, which would open a 404 on this site.
+  const sourceUrl = event.sourceUrl && /^https?:\/\//i.test(event.sourceUrl) ? event.sourceUrl : null;
+  const sourceHost = sourceUrl
     ? (() => {
-        try { return new URL(event.sourceUrl).hostname.replace(/^www\./, ""); }
-        catch { return "Original listing"; }
+        try { return new URL(sourceUrl).hostname.replace(/^www\./, ""); }
+        catch { return "the original listing"; }
       })()
-    : "Source pending";
+    : "";
   const mapQuery = encodeURIComponent([event.location, event.town, "NJ"].filter(Boolean).join(", "));
 
   return (
@@ -146,8 +148,8 @@ export default function EventDetailClient({ id }: { id: string }) {
                   : ""}
                 Details can change, so confirm before you go.
               </p>
-              {event.sourceUrl ? (
-                <a href={event.sourceUrl} target="_blank" rel="noopener noreferrer" className="source-link">
+              {sourceUrl ? (
+                <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="source-link">
                   View on {sourceHost} <span aria-hidden="true">↗</span>
                 </a>
               ) : (

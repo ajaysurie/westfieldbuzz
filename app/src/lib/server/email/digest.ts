@@ -68,13 +68,22 @@ function stableEventOrder(left: DigestEventSnapshot, right: DigestEventSnapshot)
     || idOrder;
 }
 
-function localDateLabel(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
+function easternLabel(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...options }).format(date);
+}
+
+/**
+ * The span an edition covers, for its subject line: "December 11" for one
+ * day, "December 11 to 18" within a month, "December 28 to January 3"
+ * across months. A one-day list used to read "December 11, 2026 to
+ * December 11, 2026".
+ */
+export function issueLabelFor(start: Date, end: Date): string {
+  const first = easternLabel(start, { month: "long", day: "numeric" });
+  if (digestEditionId(start) === digestEditionId(end)) return first;
+  const sameMonth = easternLabel(start, { month: "long", year: "numeric" })
+    === easternLabel(end, { month: "long", year: "numeric" });
+  return `${first} to ${easternLabel(end, sameMonth ? { day: "numeric" } : { month: "long", day: "numeric" })}`;
 }
 
 export function digestEditionId(now: Date): string {
@@ -133,7 +142,7 @@ export function buildDigestEdition(input: {
         ? "stale-inventory"
         : "empty-inventory"
       : null,
-    issueLabel: `${localDateLabel(input.now)} to ${localDateLabel(end)}`,
+    issueLabel: issueLabelFor(input.now, end),
     intro: "Fresh, source-linked events for the days ahead around Westfield.",
     createdAt: input.now.toISOString(),
     inventoryCutoff: inventoryCutoff.toISOString(),

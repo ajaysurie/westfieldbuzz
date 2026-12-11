@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getPublicSourcesByGroup } from "@/lib/public-sources";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Event Sources",
@@ -94,10 +95,10 @@ export default function SourcesPage() {
             If a local venue, organization, or town calendar publishes events we
             should be watching, email{" "}
             <a
-              href="mailto:ajay@ajaysurie.com"
+              href={`mailto:${CONTACT_EMAIL}`}
               style={{ color: "var(--accent)" }}
             >
-              ajay@ajaysurie.com
+              {CONTACT_EMAIL}
             </a>
             .
           </p>
