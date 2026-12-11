@@ -50,9 +50,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button,
-input {
-  font: inherit;
+/* In the base layer so Tailwind utilities on a button or input still win. */
+@layer base {
+  button,
+  input {
+    font: inherit;
+  }
 }
 
 button,
@@ -235,7 +238,7 @@ a {
 
 .home-hero__content {
   position: relative;
-  min-height: 510px;
+  min-height: 440px;
   display: flex;
   align-items: center;
 }
@@ -244,7 +247,7 @@ a {
   position: relative;
   z-index: 2;
   width: min(650px, 67%);
-  padding: 45px 0 72px;
+  padding: 24px 0 44px;
 }
 
 .home-hero h1,
@@ -350,7 +353,7 @@ a {
 }
 
 .week-preview {
-  padding: 64px 0 82px;
+  padding: 36px 0 82px;
 }
 
 .section-heading,
@@ -401,6 +404,7 @@ a {
 
 .agenda-day > h3 {
   margin: 0;
+  text-wrap: balance;
   padding-top: 16px;
   border-top: 2px solid var(--accent);
   color: var(--accent);

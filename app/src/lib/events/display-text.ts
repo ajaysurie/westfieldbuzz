@@ -45,7 +45,9 @@ export function cleanDescription(value: string | null | undefined): string {
   )
     .replace(/<\/?[a-z][^>]*>/gi, " ")
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    // Feed excerpts end in "[…]"; a plain ellipsis reads as the same cut.
+    .replace(/\s*\[(?:…|\.\.\.)\]$/, "…");
   return ONLY_URLS.test(text) ? "" : text;
 }
 

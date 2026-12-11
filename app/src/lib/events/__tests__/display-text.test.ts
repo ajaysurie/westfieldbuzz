@@ -10,7 +10,7 @@ import {
 describe("cleanDescription", () => {
   it("strips HTML tags, escaped newlines, and entities", () => {
     expect(cleanDescription("<p>(ages 3-5 with an adult) Wonder &amp; respect [&hellip;]</p>\\n"))
-      .toBe("(ages 3-5 with an adult) Wonder & respect […]");
+      .toBe("(ages 3-5 with an adult) Wonder & respect…");
   });
 
   it("strips tags that were entity-escaped", () => {

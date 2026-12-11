@@ -86,6 +86,11 @@ describe("EventCard", () => {
     expect(screen.queryByText(/Friday, August 21/)).not.toBeInTheDocument();
   });
 
+  it("skips a description that only repeats the title", () => {
+    render(<EventCard event={event({ title: "Frozen – A Sensory Friendly Movie Experience", description: "Frozen – A Sensory Friendly Movie…" })} />);
+    expect(screen.queryByText("Frozen – A Sensory Friendly Movie…")).not.toBeInTheDocument();
+  });
+
   it("does not repeat the town when the venue already names it", () => {
     render(<EventCard event={event({ location: "270 East Broad Street Westfield NJ 07090" })} />);
     expect(screen.getByText("270 East Broad Street Westfield NJ 07090").parentElement?.textContent)

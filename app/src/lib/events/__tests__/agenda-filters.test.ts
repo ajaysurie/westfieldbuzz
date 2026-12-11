@@ -13,6 +13,20 @@ describe("agenda filters", () => {
       .toEqual(["all", "free", "kids", "town:Westfield", "town:Summit"]);
   });
 
+  it("lists Westfield first even when another town has more events", () => {
+    const busySummit = [
+      { town: "Summit", category: "Music", isFree: null },
+      { town: "Summit", category: "Music", isFree: null },
+      { town: "Westfield", category: "Music", isFree: null },
+    ];
+    expect(agendaFilterOptions(busySummit).map((option) => option.label))
+      .toEqual(["Everything", "Westfield", "Summit"]);
+  });
+
+  it("names the kids filter like the category badge", () => {
+    expect(agendaFilterOptions(events).find((option) => option.key === "kids")?.label).toBe("Family & Kids");
+  });
+
   it("omits filters that match nothing and a lone town", () => {
     expect(agendaFilterOptions([{ town: "Westfield", category: "Music", isFree: null }]).map((option) => option.key))
       .toEqual(["all"]);

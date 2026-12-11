@@ -34,6 +34,13 @@ export function formatEventTime(timestamp: Timestamp | null): string {
   });
 }
 
+/** Feeds often send the title, or a cut-off copy of it, as the description. */
+function onlyRepeatsTitle(description: string, title: string): boolean {
+  const flatten = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const body = flatten(description);
+  return body.length > 0 && flatten(title).startsWith(body);
+}
+
 function mapsUrl(event: Event) {
   const destination = [event.location, event.town || "Westfield", "NJ"]
     .filter(Boolean)
@@ -144,7 +151,9 @@ export default function EventCard({ event, dark = false, recurrenceLabel, saved 
           </a>
           {town ? ` · ${town}` : ""}
         </p>
-        {event.description && <p className="event-card__description">{event.description}</p>}
+        {event.description && !onlyRepeatsTitle(event.description, event.title) && (
+          <p className="event-card__description">{event.description}</p>
+        )}
       </div>
     </article>
   );
