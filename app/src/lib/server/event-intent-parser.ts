@@ -132,7 +132,7 @@ export function createIntentParser(generate: GenerateJson = generateJson): Inten
           prompt: JSON.stringify({ query, priorIntent }),
           schema: jsonSchema(),
           timeoutMs: PARSE_TIMEOUT_MS,
-          reasoning: "minimal",
+          reasoning: "none",
         });
       } catch (error) {
         if (isTimeout(error)) throw new IntentParserError("model-timeout");

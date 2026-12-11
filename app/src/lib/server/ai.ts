@@ -31,8 +31,8 @@ export interface GenerateJsonInput {
   timeoutMs: number;
   /** Let the model search the web before answering (ingestion discovery). */
   webSearch?: boolean;
-  /** Lower is faster. Search requests go low; ingestion keeps the default. */
-  reasoning?: "minimal" | "low";
+  /** Lower is faster. Search intent uses none (gpt-6-luna rejects minimal); matching uses low. */
+  reasoning?: "none" | "low";
 }
 
 export type GenerateJson = (input: GenerateJsonInput) => Promise<unknown>;
