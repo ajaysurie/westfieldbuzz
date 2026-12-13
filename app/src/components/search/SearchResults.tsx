@@ -129,7 +129,7 @@ export default function SearchResults({ result }: { result: EventSearchSuccess }
         </p>
       ) : null}
 
-      <span className="search-kicker">Top picks</span>
+      <span className="search-kicker">{result.fallbackUsed ? "Other events" : "Top picks"}</span>
 
       <div className="search-toppicks">
         {top.map(({ event, reason }) => (

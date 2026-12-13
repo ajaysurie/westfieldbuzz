@@ -30,7 +30,11 @@ export default function HomeSearch({ starters }: { starters: string[] }) {
   return <>
     <form onSubmit={submit} className="event-search-form">
       <label htmlFor="home-search" className="sr-only">Search local events</label>
-      <input id="home-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Indoors Saturday for a 7-year-old" minLength={2} required />
+      <svg className="event-search-form__icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="6.5" />
+        <path d="m15.5 15.5 5 5" />
+      </svg>
+      <input id="home-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder='Try "live music" or "kids"' minLength={2} required />
       <button type="submit" aria-label="Search local events"><span aria-hidden="true">→</span></button>
     </form>
     <div className="search-starters" aria-label="Suggested searches">

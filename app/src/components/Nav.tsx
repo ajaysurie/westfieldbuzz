@@ -34,8 +34,15 @@ export default function Nav() {
     { href: "/", label: "This week", active: pathname === "/" },
     { href: "/weekend", label: "Weekend", active: pathname === "/weekend" },
     { href: "/events", label: "Calendar", active: pathname.startsWith("/events") },
-    { href: "/subscribe", label: "Get the list", active: pathname.startsWith("/subscribe"), cta: true },
+    { href: "/subscribe", label: "Friday list", active: pathname.startsWith("/subscribe"), cta: true },
   ];
+
+  const envelopeIcon = (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2" y="4" width="20" height="16" rx="3" />
+      <path d="m3 6 9 7 9-7" />
+    </svg>
+  );
 
   return (
     <nav className="site-nav" aria-label="Primary navigation">
@@ -51,6 +58,7 @@ export default function Nav() {
               className={link.cta ? "site-nav__cta" : undefined}
               aria-current={link.active ? "page" : undefined}
             >
+              {link.cta && envelopeIcon}
               {link.label}
             </Link>
           </li>
@@ -84,16 +92,26 @@ export default function Nav() {
         )}
       </ul>
 
-      <button
-        type="button"
-        className="site-nav__menu"
-        onClick={() => setMobileOpen((open) => !open)}
-        aria-expanded={mobileOpen}
-        aria-controls="mobile-navigation"
-        aria-label="Toggle navigation menu"
-      >
-        <span /><span /><span />
-      </button>
+      <div className="site-nav__mobile-actions">
+        <Link
+          href="/subscribe"
+          className="site-nav__cta site-nav__mobile-cta"
+          aria-current={pathname.startsWith("/subscribe") ? "page" : undefined}
+        >
+          {envelopeIcon}
+          Friday list
+        </Link>
+        <button
+          type="button"
+          className="site-nav__menu"
+          onClick={() => setMobileOpen((open) => !open)}
+          aria-expanded={mobileOpen}
+          aria-controls="mobile-navigation"
+          aria-label="Toggle navigation menu"
+        >
+          <span /><span /><span />
+        </button>
+      </div>
 
       {mobileOpen && (
         <div id="mobile-navigation" className="site-nav__mobile">

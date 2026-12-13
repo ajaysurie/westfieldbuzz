@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Timestamp } from "firebase/firestore";
 import EventCard from "@/components/EventCard";
+import HighlightCard from "@/components/HighlightCard";
 import { FridaySignup } from "@/components/FridaySignup";
 import { localDateKey } from "@/components/EventCalendar";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { orderDayEvents, pickHighlights } from "@/lib/events/feed-order";
 import WeatherBanner from "@/components/WeatherBanner";
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
@@ -17,7 +19,8 @@ import { agendaFilterOptions, matchesAgendaFilter, type AgendaFilterKey } from "
 export type SerializedHomeEvent = Pick<Event,
   "id" | "title" | "description" | "location" | "town" | "category" |
   "interestedCount" | "createdBy" | "imageUrl" | "status" | "availability" |
-  "publicationStatus" | "freshnessStatus" | "isFree"
+  "publicationStatus" | "freshnessStatus" | "isFree" | "costAmount" |
+  "minAge" | "maxAge" | "sourceUrl"
 > & {
   date: string;
   endDate: string | null;
@@ -41,6 +44,10 @@ function hydrateEvent(event: SerializedHomeEvent): Event {
     createdBy: event.createdBy,
     imageUrl: event.imageUrl,
     isFree: event.isFree,
+    costAmount: event.costAmount,
+    minAge: event.minAge,
+    maxAge: event.maxAge,
+    sourceUrl: event.sourceUrl,
     status: event.status,
     availability: event.availability,
     publicationStatus: event.publicationStatus,
@@ -59,7 +66,7 @@ function dateHeading(key: string) {
   });
 }
 
-const SEARCH_STARTERS = ["Rainy-day ideas for kids", "Free this weekend", "A low-key date night"];
+const SEARCH_STARTERS = ["Live music", "Rainy-day ideas for kids", "A low-key date night"];
 
 /** Events shown per day before "Show more", so the week stays glanceable. */
 const DAY_PREVIEW = 5;
@@ -81,11 +88,18 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange }: 
       const key = localDateKey(eventDate(event));
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
-    return Array.from(groups.entries()).slice(0, 4);
+    return Array.from(groups.entries())
+      .slice(0, 4)
+      .map(([date, dayEvents]) => [date, orderDayEvents(dayEvents)] as const);
   }, [events]);
-  const filterOptions = useMemo(
-    () => agendaFilterOptions(agendaGroups.flatMap(([, dayEvents]) => dayEvents)),
+  const agendaEvents = useMemo(
+    () => agendaGroups.flatMap(([, dayEvents]) => dayEvents),
     [agendaGroups]
+  );
+  const highlights = useMemo(() => pickHighlights(agendaEvents, 3), [agendaEvents]);
+  const filterOptions = useMemo(
+    () => agendaFilterOptions(agendaEvents),
+    [agendaEvents]
   );
   const [filter, setFilter] = useState<AgendaFilterKey>("all");
   const [openDays, setOpenDays] = useState<ReadonlySet<string>>(() => new Set());
@@ -106,19 +120,48 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange }: 
   );
 
   return <>
-    <section className="home-hero"><div className="home-shell">
-      <p className="dateline">Westfield + nearby · Week of {weekLabel}</p>
-      <div className="home-hero__content">
-        <img className="home-hero__art" src="/westfield-hero.webp" alt="Watercolor illustration of downtown Westfield" fetchPriority="high" />
+    <section className="home-hero">
+      <img className="home-hero__art" src="/westfield-hero.webp" alt="Watercolor illustration of downtown Westfield" fetchPriority="high" />
+      <div className="home-shell">
         <div className="home-hero__copy">
-          <h1>What&apos;s on around Westfield <em>this week.</em></h1>
-          <p className="home-hero__lede">Events at the library, downtown, and in nearby towns. Search by who&apos;s going, when you&apos;re free, or what you want to do.</p>
+          <p className="dateline">Westfield + nearby · Week of {weekLabel}</p>
+          <h1>This week around <em>Westfield</em></h1>
           <HomeSearch starters={SEARCH_STARTERS} />
         </div>
       </div>
-    </div></section>
+    </section>
+
+    {filter === "all" && highlights.length === 3 && (
+      <section className="home-picks" aria-labelledby="picks-heading">
+        <div className="home-shell">
+          <div className="section-heading section-heading--picks">
+            <h2 id="picks-heading">Three to try</h2>
+            <Link href="/events">Full calendar <span aria-hidden="true">→</span></Link>
+          </div>
+          <div className="picks-grid">
+            {highlights.map((event) => (
+              <HighlightCard key={event.id} event={event} todayKey={weatherRange.startKey} />
+            ))}
+          </div>
+          <div className="picks-friday-banner">
+            <svg className="picks-friday-banner__icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="2" y="4" width="20" height="16" rx="3" />
+              <path d="m3 6 9 7 9-7" />
+            </svg>
+            <div className="picks-friday-banner__copy">
+              <h3>Make weekend plans</h3>
+              <p>One free email every Friday morning. Up to eight events.</p>
+            </div>
+            <Link href="/subscribe" className="picks-friday-banner__cta">
+              Get the list <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+    )}
+
     <section className="week-preview" aria-labelledby="week-heading"><div className="home-shell">
-      <div className="section-heading"><h2 id="week-heading">This week, in order</h2>
+      <div className="section-heading"><h2 id="week-heading">More this week</h2>
         <Link href="/events">Full calendar <span aria-hidden="true">→</span></Link></div>
       {filterOptions.length > 1 && <div className="category-filters" role="group" aria-label="Filter this week">
         {filterOptions.map((option) => <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.label}</button>)}

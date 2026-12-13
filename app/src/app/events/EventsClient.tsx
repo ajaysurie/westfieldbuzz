@@ -9,6 +9,7 @@ import { getPublicEvents, type Event } from "@/lib/firestore";
 import { EVENT_CATEGORIES, type EventCategory } from "@/lib/events/types";
 import { publicEventQueryRange } from "@/lib/events/query-range";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { orderDayEvents } from "@/lib/events/feed-order";
 import { hasEnded } from "@/lib/events/upcoming";
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
@@ -33,6 +34,10 @@ function readableDate(key: string): string {
     month: "long",
     day: "numeric",
   });
+}
+
+function weekdayOf(key: string): string {
+  return new Date(`${key}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" });
 }
 
 function monthFromParams(monthParam: string | null, dateParam: string | null) {
@@ -140,7 +145,7 @@ function EventsContent() {
       const key = localDateKey(toDate(event));
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
-    return Array.from(groups.entries());
+    return Array.from(groups.entries()).map(([date, dayEvents]) => [date, orderDayEvents(dayEvents)] as const);
   }, [filteredEvents]);
 
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, index) => {
@@ -282,15 +287,42 @@ function EventsContent() {
           ) : filteredEvents.length === 0 ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
-              <h3>{selectedDate ? `No events on ${readableDate(selectedDate)}` : "Nothing matches this view"}</h3>
-              <p>Try a different day or clear the category filter.</p>
-              {hasFilters && <button type="button" onClick={() => updateParams({ category: null, date: null })}>Clear filters</button>}
+              <h3>
+                {selectedDate && activeCategory
+                  ? `No ${activeCategory} listings on ${readableDate(selectedDate)}`
+                  : selectedDate
+                    ? `No events on ${readableDate(selectedDate)}`
+                    : activeCategory
+                      ? `No ${activeCategory} listings in this view`
+                      : "Nothing matches this view"}
+              </h3>
+              <p>
+                {selectedDate && activeCategory
+                  ? `See what else is happening on ${weekdayOf(selectedDate)}, or pick another day.`
+                  : "Try a different day or clear the category filter."}
+              </p>
+              <div className="state-panel__actions">
+                {selectedDate && activeCategory && (
+                  <button type="button" onClick={() => updateParams({ category: null })}>
+                    See all {weekdayOf(selectedDate)} events
+                  </button>
+                )}
+                {hasFilters && (
+                  <button
+                    type="button"
+                    className={selectedDate && activeCategory ? "state-panel__secondary" : undefined}
+                    onClick={() => updateParams({ category: null, date: null })}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="agenda-groups">
               {agendaGroups.map(([date, dayEvents]) => (
-                <section key={date} className="agenda-day" aria-labelledby={`events-day-${date}`}>
-                  <h3 id={`events-day-${date}`}>{readableDate(date)}</h3>
+                <section key={date} className={`agenda-day${selectedDate ? " agenda-day--single" : ""}`} aria-labelledby={selectedDate ? "events-results-heading" : `events-day-${date}`}>
+                  {!selectedDate && <h3 id={`events-day-${date}`}>{readableDate(date)}</h3>}
                   <div className="agenda-day__events">
                     {dayEvents.map((event) => (
                       <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />
