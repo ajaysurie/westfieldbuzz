@@ -9,6 +9,21 @@ import { formatEventDate, formatEventTime } from "@/components/EventCard";
 import { getPublishedEventById, type Event } from "@/lib/firestore";
 import { formatTimeRange, townSuffix } from "@/lib/events/display-text";
 import { costAndAgeLabel } from "@/lib/events/doc-facts";
+import { effectiveAvailability } from "@/lib/events/feed-order";
+
+const TICKET_HOST_RE = /(eventbrite|ticketmaster|dice\.fm|luma|lu\.ma|seetickets|tix|showclix|humanitix|eventeny|zeffy|givebutter)/i;
+
+function primarySourceLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (TICKET_HOST_RE.test(parsed.hostname) || /\b(tickets?|register|rsvp)\b/i.test(parsed.pathname)) {
+      return "See tickets";
+    }
+  } catch {
+    // fall through
+  }
+  return "Organizer details";
+}
 
 function dateValue(value: Event["lastVerifiedAt"]): Date | null {
   if (!value) return null;
@@ -37,10 +52,15 @@ export default function EventDetailClient({ id }: { id: string }) {
   const [event, setEvent] = useState<Event | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const heroImgRef = useCallback((el: HTMLImageElement | null) => {
+    if (el?.complete && el.naturalWidth === 0) setPhotoFailed(true);
+  }, []);
 
   const loadEvent = useCallback(async () => {
     setLoading(true);
     setError(false);
+    setPhotoFailed(false);
     try {
       setEvent(await getPublishedEventById(id));
     } catch {
@@ -78,7 +98,7 @@ export default function EventDetailClient({ id }: { id: string }) {
   }
 
   const timeRange = formatTimeRange(formatEventTime(event.date), formatEventTime(event.endDate));
-  const when = [formatEventDate(event.date), timeRange].filter(Boolean).join(" · ");
+  const dateText = formatEventDate(event.date);
   const town = townSuffix(event.location, event.town);
   const where = [event.location, town].filter(Boolean).join(", ") || event.town || "Venue to be confirmed";
   const costAndAge = costAndAgeLabel({
@@ -87,8 +107,12 @@ export default function EventDetailClient({ id }: { id: string }) {
     minAge: event.minAge ?? null,
     maxAge: event.maxAge ?? null,
   });
-  const statusProps = { status: event.status, availability: event.availability, freshness: event.freshnessStatus };
-  const hasPhoto = typeof event.imageUrl === "string" && /^https?:\/\//i.test(event.imageUrl);
+  const statusProps = {
+    status: event.status,
+    availability: effectiveAvailability(event),
+    freshness: event.freshnessStatus,
+  };
+  const hasPhoto = !photoFailed && typeof event.imageUrl === "string" && /^https?:\/\//i.test(event.imageUrl);
   const verified = dateValue(event.lastVerifiedAt);
   // Some feeds send a relative path, which would open a 404 on this site.
   const sourceUrl = event.sourceUrl && /^https?:\/\//i.test(event.sourceUrl) ? event.sourceUrl : null;
@@ -110,15 +134,32 @@ export default function EventDetailClient({ id }: { id: string }) {
               <div className="detail-hero">
                 {/* Source photos come from many venue CDNs; see EventCard. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={event.imageUrl} alt="" aria-hidden="true" />
+                <img ref={heroImgRef} src={event.imageUrl} alt="" aria-hidden="true" onError={() => setPhotoFailed(true)} />
                 <span>{event.town || "Around Westfield"}</span>
               </div>
             )}
             <div className="detail-content">
               {hasNoteworthyStatus(statusProps) && <EventStatusBadge {...statusProps} />}
               <h1>{event.title}</h1>
-              <p className="detail-when">{when}</p>
+              <p className="detail-when">
+                <span>{dateText}</span>
+                {timeRange && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="detail-when__time">{timeRange}</span>
+                  </>
+                )}
+              </p>
               <p className="detail-where">{where}</p>
+              {costAndAge && <p className="detail-cost-inline">{costAndAge}</p>}
+              {sourceUrl && (
+                <div className="detail-primary-cta">
+                  <a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="source-link source-link--prominent">
+                    {primarySourceLabel(sourceUrl)} <span aria-hidden="true">↗</span>
+                  </a>
+                  <span className="detail-primary-cta__host">on {sourceHost}</span>
+                </div>
+              )}
               {event.description && <p className="detail-summary">{event.description}</p>}
 
               <EventDetailActions event={event} />

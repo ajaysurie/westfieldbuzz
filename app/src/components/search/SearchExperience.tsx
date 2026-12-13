@@ -351,8 +351,7 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
         )}
         {!result && !error && loading && (
           <div className="rounded-2xl border border-black/8 bg-white px-6 py-12 text-center" role="status" aria-live="polite">
-            <p className="font-[family-name:var(--font-display)] text-2xl text-ink">Searching the calendar…</p>
-            <p className="mt-2 text-sm text-ink-muted">{searchStep}</p>
+            <p className="font-[family-name:var(--font-display)] text-2xl text-ink">{searchStep || "Searching the calendar…"}</p>
             <div className="mx-auto mt-6 grid max-w-2xl gap-3 sm:grid-cols-3" aria-hidden="true">
               {[0, 1, 2].map((index) => (
                 <div key={index} className="h-28 animate-pulse rounded-xl bg-paper-dark" />

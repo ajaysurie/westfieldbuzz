@@ -30,6 +30,7 @@ export default function EventDetailActions({ event }: { event: Event }) {
   const userId = user?.uid;
   const router = useRouter();
   const [shareLabel, setShareLabel] = useState("Share event");
+  const [manualShareUrl, setManualShareUrl] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [savePending, setSavePending] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -89,6 +90,7 @@ export default function EventDetailActions({ event }: { event: Event }) {
 
   async function share() {
     const url = window.location.href;
+    setManualShareUrl(null);
     try {
       if (navigator.share) {
         await navigator.share({ title: event.title, url });
@@ -96,8 +98,12 @@ export default function EventDetailActions({ event }: { event: Event }) {
       }
       await navigator.clipboard.writeText(url);
       setShareLabel("Link copied");
-    } catch {
-      setShareLabel("Share unavailable");
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      setManualShareUrl(url);
+      setShareLabel("Copy link below");
     }
   }
 
@@ -145,6 +151,16 @@ export default function EventDetailActions({ event }: { event: Event }) {
       >
         {savePending ? "Saving…" : saved ? "Saved event" : "Save event"}
       </button>
+      {manualShareUrl && (
+        <input
+          type="text"
+          readOnly
+          value={manualShareUrl}
+          aria-label="Event link to copy"
+          className="detail-actions__share-input"
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
       <span id="save-event-note" className="detail-actions__note" role={saveError ? "alert" : undefined}>
         {saveError || "Save events to find them again. Browsing and calendar export do not require an account."}
       </span>

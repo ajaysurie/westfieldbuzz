@@ -7,6 +7,7 @@ import type { Event } from "@/lib/firestore";
 import { EVENT_CATEGORY_COLORS as CATEGORY_COLORS } from "@/lib/event-categories";
 import EventStatusBadge, { hasNoteworthyStatus } from "@/components/EventStatusBadge";
 import { formatTimeRange, townSuffix } from "@/lib/events/display-text";
+import { effectiveAvailability } from "@/lib/events/feed-order";
 
 function toDate(timestamp: Timestamp | null | undefined): Date | null {
   if (!timestamp) return null;
@@ -92,7 +93,11 @@ export default function EventCard({ event, dark = false, recurrenceLabel, saved 
   const timeRange = formatTimeRange(startTime, endTime);
   const town = townSuffix(event.location, event.town);
   const categoryColors = CATEGORY_COLORS[event.category] ?? { bg: "#e8eef2", text: "#31506b" };
-  const statusProps = { status: event.status, availability: event.availability, freshness: event.freshnessStatus };
+  const statusProps = {
+    status: event.status,
+    availability: effectiveAvailability(event),
+    freshness: event.freshnessStatus,
+  };
   const photo = typeof event.imageUrl === "string" && /^https?:\/\//i.test(event.imageUrl) ? event.imageUrl : null;
   const tileLabel = !startTime
     ? "All day"

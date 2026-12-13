@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import type { Timestamp } from "firebase/firestore";
+import type { Event } from "@/lib/firestore";
+import { dedupeDayEvents, effectiveAvailability, orderDayEvents, pickHighlights } from "../feed-order";
+import { buildCalendar } from "../ical";
+
+function ts(iso: string): Timestamp {
+  return { toDate: () => new Date(iso) } as Timestamp;
+}
+
+function makeEvent(overrides: Partial<Event> & { id: string; title: string; iso: string }): Event {
+  return {
+    id: overrides.id,
+    title: overrides.title,
+    description: overrides.description ?? "Fun local event.",
+    date: ts(overrides.iso),
+    endDate: overrides.endDate ?? null,
+    location: overrides.location ?? "Downtown Westfield",
+    town: overrides.town ?? "Westfield",
+    category: overrides.category ?? "Community",
+    interestedCount: 0,
+    createdBy: "ingest",
+    createdAt: ts("2026-12-10T12:00:00Z"),
+    publicationStatus: "published",
+    freshnessStatus: "current",
+    status: overrides.status,
+    availability: overrides.availability,
+    imageUrl: overrides.imageUrl,
+    sourceUrl: overrides.sourceUrl,
+  };
+}
+
+describe("feed-order", () => {
+  it("infers sold-out and waitlist availability from organizer copy", () => {
+    expect(effectiveAvailability({ title: "Holiday Concert (At Capacity)", description: "" })).toBe("sold-out");
+    expect(effectiveAvailability({ title: "Dumplings & Snowflakes", description: "Waitlist only." })).toBe("waitlist");
+    expect(effectiveAvailability({ title: "Open Mic", description: "Free entry." })).toBeUndefined();
+  });
+
+  it("deduplicates same-hour identical or prefix-duplicate listings and keeps the richer record", () => {
+    const bare = makeEvent({ id: "dup-1", title: "4Ever Young Westfield Grand Opening!", iso: "2026-12-17T16:00:00Z", description: "" });
+    const rich = makeEvent({
+      id: "dup-2",
+      title: "4Ever Young Westfield Grand Opening and Ribbon Cutting",
+      iso: "2026-12-17T16:00:00Z",
+      description: "Ribbon cutting at 231 East Broad.",
+      imageUrl: "https://example.com/photo.jpg",
+    });
+    const deduped = dedupeDayEvents([bare, rich]);
+    expect(deduped.map((e) => e.id)).toEqual(["dup-2"]);
+  });
+
+  it("demotes sold-out and waitlisted listings below attendable events on the same day", () => {
+    const full = makeEvent({ id: "full", title: "Concert (At Capacity)", iso: "2026-12-13T18:00:00Z" });
+    const wait = makeEvent({ id: "wait", title: "Craft", iso: "2026-12-13T19:00:00Z", availability: "waitlist" });
+    const open = makeEvent({ id: "open", title: "Live Music", iso: "2026-12-13T20:00:00Z" });
+    expect(orderDayEvents([full, wait, open]).map((e) => e.id)).toEqual(["open", "full", "wait"]);
+  });
+
+  it("picks three attendable highlights and excludes restricted events", () => {
+    const events = [
+      makeEvent({ id: "full", title: "Concert (At Capacity)", iso: "2026-12-13T18:00:00Z", category: "Music" }),
+      makeEvent({ id: "lego", title: "Holiday LEGO", iso: "2026-12-15T22:00:00Z", category: "Family & Kids" }),
+      makeEvent({ id: "music", title: "Side Buckle", iso: "2026-12-13T20:00:00Z", category: "Music" }),
+      makeEvent({ id: "art", title: "Watercolor Workshop", iso: "2026-12-16T23:00:00Z", category: "Arts & Culture" }),
+    ];
+    const picks = pickHighlights(events, 3);
+    expect(picks).toHaveLength(3);
+    expect(picks.map((e) => e.id)).not.toContain("full");
+  });
+});
+
+describe("ical multi-day daily hours", () => {
+  it("caps a multi-day daily-hours festival span to the start day's closing hour", () => {
+    const ics = buildCalendar([
+      {
+        id: "fest",
+        title: "Street Festival",
+        description: "10 AM to 5 PM",
+        start: new Date("2026-12-13T15:00:00Z"), // 10:00 AM EST
+        end: new Date("2026-12-14T22:00:00Z"),   // next day 5:00 PM EST (31h span)
+        location: "Downtown",
+        town: "Westfield",
+      },
+    ]);
+    expect(ics).toContain("DTSTART;TZID=America/New_York:20261213T100000");
+    expect(ics).toContain("DTEND;TZID=America/New_York:20261213T170000");
+  });
+});

@@ -8,6 +8,7 @@ import WeatherBanner from "@/components/WeatherBanner";
 import { FridaySignup } from "@/components/FridaySignup";
 import { getPublicEvents, type Event } from "@/lib/firestore";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { orderDayEvents } from "@/lib/events/feed-order";
 import { weekendWindow } from "@/lib/events/weekend";
 import { hasEnded } from "@/lib/events/upcoming";
 import { useAuth } from "@/lib/auth";
@@ -65,7 +66,7 @@ export default function WeekendPage() {
       const key = localDateKey(toDate(event));
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
-    return Array.from(groups.entries());
+    return Array.from(groups.entries()).map(([date, dayEvents]) => [date, orderDayEvents(dayEvents)] as const);
   }, [events]);
 
   const recurrenceLabels = useMemo(

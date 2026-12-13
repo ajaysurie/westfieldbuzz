@@ -22,7 +22,7 @@ function escapeCalendarText(value: string): string {
     .replace(/;/g, "\\;");
 }
 
-function localCalendarDate(date: Date): string {
+function localParts(date: Date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: LOCAL_TIME_ZONE,
     year: "numeric",
@@ -35,8 +35,33 @@ function localCalendarDate(date: Date): string {
   }).formatToParts(date);
   const get = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value ?? "00";
+  return {
+    ymd: `${get("year")}${get("month")}${get("day")}`,
+    hms: `${get("hour")}${get("minute")}${get("second")}`,
+  };
+}
 
-  return `${get("year")}${get("month")}${get("day")}T${get("hour")}${get("minute")}${get("second")}`;
+function localCalendarDate(date: Date): string {
+  const { ymd, hms } = localParts(date);
+  return `${ymd}T${hms}`;
+}
+
+/**
+ * Multi-day festivals often store `startDay 10:00` through `endDay 17:00` as a
+ * single span even though daily hours are 10 AM to 5 PM. Keep the exported
+ * VEVENT on the start day's window instead of blocking 30+ continuous hours.
+ */
+function exportEndCalendarDate(start: Date, end: Date | null): string {
+  const effectiveEnd = end ?? new Date(start.getTime() + 60 * 60 * 1000);
+  const durationHours = (effectiveEnd.getTime() - start.getTime()) / 3_600_000;
+  if (durationHours > 16) {
+    const startLocal = localParts(start);
+    const endLocal = localParts(effectiveEnd);
+    if (startLocal.ymd !== endLocal.ymd && endLocal.hms > startLocal.hms) {
+      return `${startLocal.ymd}T${endLocal.hms}`;
+    }
+  }
+  return localCalendarDate(effectiveEnd);
 }
 
 function utcCalendarDate(date: Date): string {
@@ -68,7 +93,6 @@ function foldLine(line: string): string {
 }
 
 function eventLines(event: CalendarEventInput, generatedAt: Date): string[] {
-  const end = event.end ?? new Date(event.start.getTime() + 60 * 60 * 1000);
   const description = [event.description, event.sourceUrl ? `Source: ${event.sourceUrl}` : ""]
     .filter(Boolean)
     .join("\n\n");
@@ -77,7 +101,7 @@ function eventLines(event: CalendarEventInput, generatedAt: Date): string[] {
     `UID:${escapeCalendarText(`${event.id}@westfieldbuzz.com`)}`,
     `DTSTAMP:${utcCalendarDate(generatedAt)}`,
     `DTSTART;TZID=${LOCAL_TIME_ZONE}:${localCalendarDate(event.start)}`,
-    `DTEND;TZID=${LOCAL_TIME_ZONE}:${localCalendarDate(end)}`,
+    `DTEND;TZID=${LOCAL_TIME_ZONE}:${exportEndCalendarDate(event.start, event.end)}`,
     `SUMMARY:${escapeCalendarText(event.title)}`,
     `LOCATION:${escapeCalendarText([event.location, event.town].filter(Boolean).join(", "))}`,
     `DESCRIPTION:${escapeCalendarText(description)}`,
