@@ -1,7 +1,7 @@
 # Westfield Buzz
 
 ## About
-Westfield Buzz (https://www.westfieldbuzz.com) is a local events guide for Westfield, New Jersey and nearby Union County towns including Summit, Cranford, Garwood, Rahway, Mountainside, and Fanwood. It aggregates public community events — concerts, festivals, markets, kids activities, sports, arts, and town programming — from municipal calendars and venue sites, deduplicates them across sources, and republishes one canonical listing per event.
+Westfield Buzz (https://www.westfieldbuzz.com) is a local events guide for Westfield, New Jersey and nearby Union County towns including Scotch Plains, Summit, Cranford, Garwood, Rahway, Mountainside, and Fanwood. It aggregates public community events — concerts, festivals, markets, kids activities, sports, arts, and town programming — from municipal calendars and venue sites, deduplicates them across sources, and republishes one canonical listing per event.
 
 Listings refresh automatically from source feeds. A free Friday email digest summarizes the coming week; readers can subscribe at https://www.westfieldbuzz.com/subscribe.
 

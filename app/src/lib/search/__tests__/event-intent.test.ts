@@ -35,10 +35,11 @@ describe("deterministic event intent parsing", () => {
     expect(refined.maxDriveMinutes).toBe(15);
   });
 
-  it("turns negated sports into an exclusion", () => {
+  it("turns negated sports into an exclusion and maps weekend to Friday through Sunday", () => {
     const intent = fallbackParseIntent({ query: evaluation[1].query, now: NOW });
     expect(intent.exclusions.categories).toContain("Sports & Recreation");
     expect(intent.categories).not.toContain("Sports & Recreation");
+    expect(intent.dateWindow).toEqual({ startDate: "2026-08-21", endDate: "2026-08-23" });
   });
 
   it("surfaces ambiguous town and date language instead of guessing", () => {

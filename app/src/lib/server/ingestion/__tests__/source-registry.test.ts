@@ -83,4 +83,36 @@ describe("event source registry", () => {
       });
     }
   });
+
+  it("registers verified Scotch Plains sources across libraries, venues, and township search", () => {
+    expect(sourceById("scotch-plains-library-rss")).toMatchObject({
+      type: "mylibrary-rss",
+      town: "Scotch Plains",
+      group: "core-libraries",
+      autoApprove: true,
+      allowedHosts: ["scotlib.events.mylibrary.digital"],
+    });
+    expect(sourceById("fsp-ymca-ical")).toMatchObject({
+      type: "ical",
+      town: "Scotch Plains",
+      group: "nearby-venues",
+      autoApprove: true,
+    });
+    expect(sourceById("jcc-central-nj-llm")).toMatchObject({
+      type: "llm-extract",
+      town: "Scotch Plains",
+      autoApprove: true,
+    });
+    expect(sourceById("shady-rest-ical")).toMatchObject({
+      type: "ical",
+      town: "Scotch Plains",
+      autoApprove: true,
+    });
+    expect(sourceById("scotch-plains-llm-search")).toMatchObject({
+      type: "llm-search",
+      town: "Scotch Plains",
+      group: "venue-search",
+      autoApprove: true,
+    });
+  });
 });

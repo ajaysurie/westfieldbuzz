@@ -27,11 +27,11 @@ export const metadata: Metadata = {
     template: "%s | Westfield Buzz",
   },
   description:
-    "A guide to events in Westfield, New Jersey and nearby towns.",
+    "Local events in Westfield, Scotch Plains, Cranford, Summit, Garwood, Fanwood, and nearby NJ towns.",
   openGraph: {
     title: "Westfield Buzz",
     description:
-      "Events in Westfield, New Jersey and nearby towns.",
+      "Local events in Westfield, Scotch Plains, Cranford, Summit, Garwood, Fanwood, and nearby NJ towns.",
     type: "website",
     locale: "en_US",
     siteName: "Westfield Buzz",
@@ -40,7 +40,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Westfield Buzz",
     description:
-      "Events in Westfield, New Jersey and nearby towns.",
+      "Local events in Westfield, Scotch Plains, Cranford, Summit, Garwood, Fanwood, and nearby NJ towns.",
   },
 };
 
@@ -52,18 +52,27 @@ const jsonLd = {
       name: "Westfield Buzz",
       url: SITE_ORIGIN,
       description:
-        "A guide to events in Westfield, New Jersey and nearby towns.",
+        "Local events in Westfield, Scotch Plains, Cranford, Summit, Garwood, Fanwood, and nearby NJ towns.",
     },
     {
       "@type": "Organization",
       name: "Westfield Buzz",
       url: SITE_ORIGIN,
-      areaServed: {
+      areaServed: [
+        "Westfield",
+        "Scotch Plains",
+        "Cranford",
+        "Summit",
+        "Garwood",
+        "Fanwood",
+        "Rahway",
+        "Mountainside",
+      ].map((name) => ({
         "@type": "City",
-        name: "Westfield",
+        name,
         addressRegion: "NJ",
         addressCountry: "US",
-      },
+      })),
     },
   ],
 };

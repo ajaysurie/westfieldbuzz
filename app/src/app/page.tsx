@@ -11,17 +11,17 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-/** Today through eight days out, by Eastern days: the server runs in UTC. */
+/** Today through fourteen days out, by Eastern days, so next weekend is always loaded. */
 function homeWindow(now = new Date()) {
   const from = easternMidnight(now);
-  const to = new Date(easternMidnightAfter(now, 9).getTime() - 1);
+  const to = new Date(easternMidnightAfter(now, 15).getTime() - 1);
   return { from, to };
 }
 
 export default async function Home() {
   const now = new Date();
   const range = homeWindow(now);
-  const events = (await getPublicEvents({ ...range, limit: 80 })).filter((event) => !hasEnded({
+  const events = (await getPublicEvents({ ...range, limit: 200 })).filter((event) => !hasEnded({
     date: event.date.toDate(),
     endDate: event.endDate?.toDate() ?? null,
   }, now));
@@ -61,5 +61,5 @@ export default async function Home() {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(date);
   const weatherRange = { startKey: easternKey(now), endKey: easternKey(new Date(now.getTime() + 6 * 86_400_000)) };
-  return <HomeContent initialEvents={initialEvents} weekLabel={weekLabel} weatherRange={weatherRange} />;
+  return <HomeContent initialEvents={initialEvents} weekLabel={weekLabel} weatherRange={weatherRange} nowIso={now.toISOString()} />;
 }
