@@ -23,6 +23,7 @@ export const SOURCE_GROUP_LABELS: Record<SourceGroup, string> = {
 
 const KIND_LABELS: Record<string, string> = {
   libcal: "Library calendar",
+  "mylibrary-rss": "Library calendar",
   "civicplus-ical": "Town calendar",
   ical: "School calendar",
   "wordpress-mec-html": "Venue website",

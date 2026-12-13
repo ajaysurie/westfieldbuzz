@@ -16,6 +16,7 @@ import {
   parseJsonLdPayload,
   parseLibCalPayload,
   parseMecHtml,
+  parseMyLibraryRssPayload,
   parseSquarespacePayload,
   parseTribePayload,
 } from "../adapters";
@@ -746,5 +747,57 @@ describe("libcal adapter", () => {
     }, window);
     expect(parsed.events).toHaveLength(4);
     expect(parsed.events.map((event) => event.imageUrl)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("mylibrary-rss adapter", () => {
+  it("parses Scotch Plains Public Library RSS items with date/time, images, and category hints", () => {
+    const rss = `<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Events | Scotch Plains Public Library</title>
+    <item>
+      <title>Saturday Storytime</title>
+      <link>https://scotlib.events.mylibrary.digital/event?id=374895</link>
+      <guid isPermaLink="true">https://scotlib.events.mylibrary.digital/event?id=374895</guid>
+      <description>&lt;p&gt;&lt;strong&gt;Date/Time:&lt;/strong&gt; Sat, 12 Sep 2026, 10:00am - 10:30am&lt;/p&gt;&lt;p&gt;Stories and songs for families.&lt;/p&gt;</description>
+      <media:content medium="image" url="https://events-calendar-public-us-east-2.s3.us-east-2.amazonaws.com/event-images/story.png" />
+    </item>
+    <item>
+      <title>Drawing with Sandra</title>
+      <link>https://scotlib.events.mylibrary.digital/event?id=462001</link>
+      <guid isPermaLink="true">https://scotlib.events.mylibrary.digital/event?id=462001</guid>
+      <description>&lt;p&gt;&lt;strong&gt;Date/Time:&lt;/strong&gt; Mon, 14 Sep 2026, 7:00pm - 8:30pm&lt;/p&gt;&lt;p&gt;Learn shading and contrast.&lt;/p&gt;</description>
+    </item>
+  </channel>
+</rss>`;
+    const parsed = parseMyLibraryRssPayload(source("scotch-plains-library-rss"), rss, window);
+    expect(parsed.layoutValid).toBe(true);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.events).toHaveLength(2);
+    expect(parsed.events[0]).toMatchObject({
+      title: "Saturday Storytime",
+      description: "Stories and songs for families.",
+      town: "Scotch Plains",
+      location: "Scotch Plains Public Library",
+      category: "Family & Kids",
+      sourceEventId: "mylibrary:374895",
+      sourceUrl: "https://scotlib.events.mylibrary.digital/event?id=374895",
+      imageUrl: "https://events-calendar-public-us-east-2.s3.us-east-2.amazonaws.com/event-images/story.png",
+    });
+    expect(parsed.events[0].date.toISOString()).toBe("2026-09-12T14:00:00.000Z");
+    expect(parsed.events[0].endDate?.toISOString()).toBe("2026-09-12T14:30:00.000Z");
+    expect(parsed.events[1]).toMatchObject({
+      title: "Drawing with Sandra",
+      category: "Arts & Culture",
+      sourceEventId: "mylibrary:462001",
+      imageUrl: undefined,
+    });
+  });
+
+  it("fails layout validation on non-RSS payloads", () => {
+    const parsed = parseMyLibraryRssPayload(source("scotch-plains-library-rss"), "<html>blocked</html>", window);
+    expect(parsed.layoutValid).toBe(false);
+    expect(parsed.events).toEqual([]);
   });
 });

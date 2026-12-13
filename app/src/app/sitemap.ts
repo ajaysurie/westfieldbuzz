@@ -8,6 +8,7 @@ const BASE_URL = SITE_ORIGIN;
 
 const STATIC_ROUTES: MetadataRoute.Sitemap = [
   { url: BASE_URL, lastModified: new Date(), changeFrequency: "weekly", priority: 1 },
+  { url: `${BASE_URL}/weekend`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
   { url: `${BASE_URL}/events`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
   { url: `${BASE_URL}/search`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 },
   { url: `${BASE_URL}/subscribe`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },

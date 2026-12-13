@@ -216,6 +216,156 @@ export function parseLibCalPayload(
   };
 }
 
+const RSS_MONTHS: Record<string, string> = {
+  jan: "01",
+  feb: "02",
+  mar: "03",
+  apr: "04",
+  may: "05",
+  jun: "06",
+  jul: "07",
+  aug: "08",
+  sep: "09",
+  oct: "10",
+  nov: "11",
+  dec: "12",
+};
+
+function rssTag(block: string, tag: string): string {
+  const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i"));
+  if (!match) return "";
+  return match[1].replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/, "$1").trim();
+}
+
+function to24Hour(hourText: string, minuteText: string, meridiem: string): string {
+  let hour = Number(hourText);
+  const lower = meridiem.toLowerCase();
+  if (lower === "pm" && hour < 12) hour += 12;
+  if (lower === "am" && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, "0")}:${minuteText}:00`;
+}
+
+function parseMyLibraryDateRange(
+  rawDateTime: string,
+  timeZone: string
+): { start: Date; end: Date | null } {
+  const cleaned = normalizeWhitespace(rawDateTime);
+  const dateMatch = cleaned.match(
+    /(?:[A-Za-z]{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})(?:,?\s*(.*))?$/
+  );
+  if (!dateMatch) return { start: new Date(Number.NaN), end: null };
+  const [, dayRaw, monthRaw, year, timePart = ""] = dateMatch;
+  const month = RSS_MONTHS[monthRaw.slice(0, 3).toLowerCase()];
+  if (!month) return { start: new Date(Number.NaN), end: null };
+  const isoDay = `${year}-${month}-${dayRaw.padStart(2, "0")}`;
+
+  const timeMatches = [...timePart.matchAll(/(\d{1,2}):(\d{2})\s*(am|pm)/gi)];
+  if (timeMatches.length === 0) {
+    return { start: parseSourceDateTime(isoDay, timeZone), end: null };
+  }
+  const start = parseSourceDateTime(
+    `${isoDay} ${to24Hour(timeMatches[0][1], timeMatches[0][2], timeMatches[0][3])}`,
+    timeZone
+  );
+  const end =
+    timeMatches.length > 1
+      ? parseSourceDateTime(
+          `${isoDay} ${to24Hour(timeMatches[1][1], timeMatches[1][2], timeMatches[1][3])}`,
+          timeZone
+        )
+      : null;
+  return { start, end };
+}
+
+function myLibraryCategoryHints(title: string, description: string, sourceName: string): string[] {
+  const textSample = `${title} ${description}`;
+  const hints: string[] = [];
+  if (/\b(story\s*time|storytots|bookworms|kids?|children|toddler|preschool|babies|baby|months?|grades?\s*[k\d]|teen|tween|family|paw buddies|lego)\b/i.test(textSample)) {
+    hints.push("Children");
+  }
+  if (/\b(craft|drawing|painting|watercolor|crochet|knit|art|origami|pottery)\b/i.test(textSample)) {
+    hints.push("Crafts");
+  }
+  if (/\b(music|concert|jazz|band|guitar|piano|sing-?along)\b/i.test(textSample)) {
+    hints.push("Music");
+  }
+  if (/\b(movie|film|screening|watch party)\b/i.test(textSample)) {
+    hints.push("Film");
+  }
+  if (/\b(yoga|tai chi|meditation|balance|wellness|fitness|pilates)\b/i.test(textSample)) {
+    hints.push("Health & Wellness");
+  }
+  hints.push(sourceName);
+  return hints;
+}
+
+export function parseMyLibraryRssPayload(
+  source: EventSourcePolicy,
+  payload: string,
+  window: DateWindow
+): ParsedPayload {
+  const errors: string[] = [];
+  const events: SourceObservation[] = [];
+  const layoutValid = /<rss\b/i.test(payload) && /<channel\b/i.test(payload);
+  if (!layoutValid) {
+    return { events, errors: ["Expected RSS channel envelope was missing"], layoutValid: false };
+  }
+
+  for (const match of payload.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+    const block = match[1];
+    const title = stripHtml(rssTag(block, "title"));
+    const link = decodeHtmlEntities(rssTag(block, "link"));
+    const guid = decodeHtmlEntities(rssTag(block, "guid"));
+    const decodedDescription = decodeHtmlEntities(rssTag(block, "description"));
+    const dateLine = decodedDescription.match(
+      /<strong>\s*Date\/Time:\s*<\/strong>\s*([^<]+)/i
+    )?.[1];
+    if (!dateLine) {
+      errors.push(`Missing Date/Time line for ${title || "untitled RSS event"}`);
+      continue;
+    }
+    const { start, end } = parseMyLibraryDateRange(dateLine, source.timezone);
+    if (invalidDate(start)) {
+      errors.push(`Invalid start date for ${title || "untitled RSS event"}: ${dateLine}`);
+      continue;
+    }
+    if (end && invalidDate(end)) {
+      errors.push(`Invalid end date for ${title || "untitled RSS event"}: ${dateLine}`);
+      continue;
+    }
+    if (!withinWindow(start, end, window)) continue;
+
+    const descriptionWithoutDate = decodedDescription.replace(
+      /<p[^>]*>\s*<strong>\s*Date\/Time:\s*<\/strong>[\s\S]*?<\/p>/i,
+      ""
+    );
+    const description = stripHtml(descriptionWithoutDate);
+    const imageMatch = block.match(/<media:content\b[^>]*\burl=["']([^"']+)["']/i);
+    const eventIdMatch = (link || guid).match(/[?&]id=(\d+)/i);
+    const sourceEventId = eventIdMatch
+      ? `mylibrary:${eventIdMatch[1]}`
+      : guid || `fallback:${start.toISOString()}:${title}`;
+
+    events.push({
+      title,
+      description,
+      date: start,
+      endDate: end,
+      location: source.name,
+      town: source.town,
+      category: mapCategory(myLibraryCategoryHints(title, description, source.name)),
+      status: eventStatus(title),
+      availability: "unknown",
+      sourceId: source.id,
+      sourceEventId,
+      sourceUrl: /^https?:\/\//i.test(link) ? link : source.publicUrl || source.url,
+      imageUrl: safeImageUrl(imageMatch?.[1]),
+    });
+  }
+
+  return { events, errors, layoutValid };
+}
+
 function icalInstances(event: VEvent, window: DateWindow) {
   if (event.rrule) {
     return expandRecurringEvent(event, {
@@ -1088,6 +1238,16 @@ export async function fetchSourceEvents(input: {
       { events: all, errors, warnings, layoutValid: true },
       bytes,
       fetchedUrl
+    );
+  }
+
+  if (source.type === "mylibrary-rss") {
+    const response = await fetchOne(source, source.url, fetchImpl, deadlineAt);
+    return finalize(
+      source,
+      parseMyLibraryRssPayload(source, response.text, window),
+      response.bytes,
+      response.finalUrl
     );
   }
 

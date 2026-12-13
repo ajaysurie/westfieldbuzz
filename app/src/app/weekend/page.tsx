@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import EventCard from "@/components/EventCard";
-import { localDateKey } from "@/components/EventCalendar";
 import WeatherBanner from "@/components/WeatherBanner";
 import { FridaySignup } from "@/components/FridaySignup";
 import { getPublicEvents, type Event } from "@/lib/firestore";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
 import { orderDayEvents } from "@/lib/events/feed-order";
-import { weekendWindow } from "@/lib/events/weekend";
+import {
+  easternDateKey,
+  isInWeekendWindow,
+  resolveUpcomingWeekend,
+  weekendWindow,
+  type WeekendWindow,
+} from "@/lib/events/weekend";
 import { hasEnded } from "@/lib/events/upcoming";
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
@@ -21,7 +26,8 @@ function toDate(event: Event): Date {
 }
 
 function dayHeading(key: string): string {
-  return new Date(`${key}T12:00:00`).toLocaleDateString("en-US", {
+  return new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -29,11 +35,12 @@ function dayHeading(key: string): string {
 }
 
 export default function WeekendPage() {
-  const window = useMemo(() => weekendWindow(new Date()), []);
+  const initialWindow = useMemo(() => weekendWindow(new Date(), 0), []);
+  const nextWindow = useMemo(() => weekendWindow(new Date(), 1), []);
+  const [activeWindow, setActiveWindow] = useState<WeekendWindow>(initialWindow);
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [weekendOver, setWeekendOver] = useState(false);
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
 
@@ -42,19 +49,27 @@ export default function WeekendPage() {
     setError(false);
     try {
       const now = new Date();
-      const listed = await getPublicEvents({ from: window.from, to: window.to, limit: 80 });
+      // Fetch through next weekend so Sunday evening rolls cleanly to next Fri–Sun.
+      const listed = await getPublicEvents({ from: initialWindow.from, to: nextWindow.to, limit: 160 });
       const upcoming = listed.filter((event) => !hasEnded({
         date: toDate(event),
         endDate: event.endDate?.toDate?.() ?? null,
       }, now));
-      setEvents(upcoming);
-      setWeekendOver(listed.length > 0 && upcoming.length === 0);
+      const resolved = resolveUpcomingWeekend(
+        now,
+        upcoming.map((event) => ({
+          date: toDate(event),
+          endDate: event.endDate?.toDate?.() ?? null,
+        }))
+      );
+      setActiveWindow(resolved);
+      setEvents(upcoming.filter((event) => isInWeekendWindow(toDate(event), resolved)));
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, [window.from, window.to]);
+  }, [initialWindow.from, nextWindow.to]);
 
   useEffect(() => {
     void loadEvents();
@@ -63,7 +78,7 @@ export default function WeekendPage() {
   const dayGroups = useMemo(() => {
     const groups = new Map<string, Event[]>();
     for (const event of events) {
-      const key = localDateKey(toDate(event));
+      const key = easternDateKey(toDate(event));
       groups.set(key, [...(groups.get(key) ?? []), event]);
     }
     return Array.from(groups.entries()).map(([date, dayEvents]) => [date, orderDayEvents(dayEvents)] as const);
@@ -84,15 +99,21 @@ export default function WeekendPage() {
       <header className="events-header">
         <div className="events-shell events-header__inner">
           <div>
-            <p className="eyebrow">Westfield + nearby · {window.label}</p>
-            <h1>This weekend <em>around town.</em></h1>
+            <p className="eyebrow">Westfield + nearby · {activeWindow.label}</p>
+            <h1>
+              {activeWindow.isNextWeekend ? (
+                <>Next weekend <em>around town.</em></>
+              ) : (
+                <>This weekend <em>around town.</em></>
+              )}
+            </h1>
           </div>
           <img src="/header-events.webp" alt="" aria-hidden="true" />
         </div>
       </header>
 
       <div className="events-shell events-workspace">
-        <WeatherBanner startKey={window.startKey} endKey={window.endKey} />
+        <WeatherBanner startKey={activeWindow.startKey} endKey={activeWindow.endKey} />
 
         <section className="events-results" aria-labelledby="weekend-results-heading">
           <div className="events-results__heading">
@@ -115,8 +136,8 @@ export default function WeekendPage() {
           ) : dayGroups.length === 0 ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
-              <h3>{weekendOver ? "That's a wrap for this weekend" : "Nothing listed for this weekend yet"}</h3>
-              <p>{weekendOver ? "Next week's events are already on the calendar." : "Events usually show up a few weeks ahead. The calendar goes further out."}</p>
+              <h3>Nothing listed for {activeWindow.label} yet</h3>
+              <p>Events usually show up a few weeks ahead. The calendar goes further out.</p>
               <Link href="/events">Open the calendar</Link>
             </div>
           ) : (

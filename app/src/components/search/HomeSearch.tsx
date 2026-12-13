@@ -34,7 +34,7 @@ export default function HomeSearch({ starters }: { starters: string[] }) {
         <circle cx="10.5" cy="10.5" r="6.5" />
         <path d="m15.5 15.5 5 5" />
       </svg>
-      <input id="home-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder='Try "live music" or "kids"' minLength={2} required />
+      <input id="home-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="What can we do Saturday?" minLength={2} required />
       <button type="submit" aria-label="Search local events"><span aria-hidden="true">→</span></button>
     </form>
     <div className="search-starters" aria-label="Suggested searches">

@@ -82,6 +82,7 @@ export default function AgentsPage() {
             <ParamRow name="town">
               Filter by town, case-insensitive. Examples:{" "}
               <code style={codeStyle}>Westfield</code>,{" "}
+              <code style={codeStyle}>Scotch Plains</code>,{" "}
               <code style={codeStyle}>Summit</code>,{" "}
               <code style={codeStyle}>Cranford</code>.
             </ParamRow>

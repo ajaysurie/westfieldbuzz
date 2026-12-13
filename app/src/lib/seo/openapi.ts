@@ -3,7 +3,7 @@ import { FEEDBACK_CONTACT_MAX, FEEDBACK_MESSAGE_MAX, FEEDBACK_REASONS } from "@/
 import { SITE_ORIGIN } from "@/lib/site";
 
 const filterParams = [
-  { name: "town", in: "query", schema: { type: "string" }, description: "Town name, case-insensitive (e.g. Westfield, Summit, Cranford)." },
+  { name: "town", in: "query", schema: { type: "string" }, description: "Town name, case-insensitive (e.g. Westfield, Scotch Plains, Summit, Cranford)." },
   { name: "category", in: "query", schema: { type: "string", enum: [...EVENT_CATEGORIES] }, description: "Case-insensitive." },
   { name: "from", in: "query", schema: { type: "string", format: "date" }, description: "First America/New_York day, YYYY-MM-DD. Defaults to today." },
   { name: "to", in: "query", schema: { type: "string", format: "date" }, description: "Last America/New_York day, YYYY-MM-DD. Defaults to 90 days after from; at most 92 days after it." },

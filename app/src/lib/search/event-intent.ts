@@ -2,6 +2,7 @@ import {
   EVENT_CATEGORIES,
   type EventCategory,
 } from "@/lib/events/types";
+import { weekendWindow } from "@/lib/events/weekend";
 
 export const SEARCH_TIME_ZONE = "America/New_York";
 export const SEARCH_INTENT_VERSION = 1 as const;
@@ -356,8 +357,12 @@ export function fallbackParseIntent(input: {
     const date = addLocalDays(localDateString(now), 1);
     intent.dateWindow = { startDate: date, endDate: date };
   } else if (/\bweekend\b/.test(lower)) {
-    const saturday = nextWeekday(now, 6);
-    intent.dateWindow = { startDate: saturday, endDate: addLocalDays(saturday, 1) };
+    const window = weekendWindow(now);
+    const today = localDateString(now);
+    intent.dateWindow = {
+      startDate: today > window.startKey ? today : window.startKey,
+      endDate: window.endKey,
+    };
   } else if (/\b(any day|whenever)\b/.test(lower)) {
     intent.dateWindow = null;
   } else if (/\b(sometime|one day|a day)\b/.test(lower)) {

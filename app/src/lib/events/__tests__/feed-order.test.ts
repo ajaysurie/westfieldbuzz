@@ -68,6 +68,17 @@ describe("feed-order", () => {
     expect(picks).toHaveLength(3);
     expect(picks.map((e) => e.id)).not.toContain("full");
   });
+
+  it("nudges weekend and evening outings ahead of equivalent weekday morning picks", () => {
+    const events = [
+      makeEvent({ id: "tue-am", title: "Tuesday Morning Talk", iso: "2026-12-15T15:00:00Z", category: "Music", location: "Hall A", town: "Westfield" }),
+      makeEvent({ id: "wed-am", title: "Wednesday Morning Reading", iso: "2026-12-16T15:00:00Z", category: "Arts & Culture", location: "Hall B", town: "Summit" }),
+      makeEvent({ id: "thu-am", title: "Thursday Morning Craft", iso: "2026-12-17T15:00:00Z", category: "Family & Kids", location: "Hall C", town: "Cranford" }),
+      makeEvent({ id: "sat-pm", title: "Saturday Night Jazz", iso: "2026-12-19T23:00:00Z", category: "Music", location: "Hall D", town: "Scotch Plains" }),
+    ];
+    const picks = pickHighlights(events, 3);
+    expect(picks.map((e) => e.id)).toContain("sat-pm");
+  });
 });
 
 describe("ical multi-day daily hours", () => {

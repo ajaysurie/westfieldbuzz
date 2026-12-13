@@ -5,6 +5,7 @@ export interface EventSourcePolicy {
   name: string;
   type:
     | "libcal"
+    | "mylibrary-rss"
     | "ical"
     | "civicplus-ical"
     | "jsonld"

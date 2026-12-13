@@ -118,9 +118,22 @@ function isLongContinuousSpan(event: Event): boolean {
   return (end.getTime() - start.getTime()) / 3_600_000 > MULTI_DAY_HOURS;
 }
 
+function easternWeekdayAndHour(date: Date): { weekday: string; hour: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "short",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const weekday = parts.find((part) => part.type === "weekday")?.value ?? "";
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? "0");
+  return { weekday, hour };
+}
+
 /**
  * Chooses up to `count` attendable, varied highlights for the homepage's
- * "Three to try" row. Prefers open events across distinct categories and days.
+ * "Three to try" row. Prefers open events across distinct categories and days,
+ * with a mild boost for weekend and evening outings.
  */
 export function pickHighlights(events: Event[], count = 3): Event[] {
   const unique = dedupeDayEvents(events).filter((event) => !isRestrictedEvent(event));
@@ -153,6 +166,11 @@ export function pickHighlights(events: Event[], count = 3): Event[] {
     if (event.description && event.description.trim().length > 25) score += 2;
     if (event.category === "Family & Kids" || event.category === "Music" || event.category === "Food & Drink" || event.category === "Arts & Culture" || event.category === "Entertainment") {
       score += 2;
+    }
+    if (start) {
+      const { weekday, hour } = easternWeekdayAndHour(start);
+      if (weekday === "Fri" || weekday === "Sat" || weekday === "Sun") score += 2.5;
+      else if (hour >= 17) score += 1.5;
     }
     // Mild bias toward sooner events so the picks feel timely.
     score -= Math.min(index, 12) * 0.25;
