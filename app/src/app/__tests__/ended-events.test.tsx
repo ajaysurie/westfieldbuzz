@@ -72,11 +72,18 @@ describe("events that already ended", () => {
   });
 
   it("are left off the weekend page", async () => {
-    useListing();
-    const { default: WeekendPage } = await import("../weekend/page");
-    render(<WeekendPage />);
-    expect(await screen.findByText("Evening concert still to come")).toBeInTheDocument();
-    expect(screen.queryByText("Morning storytime that already ended")).not.toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Pin to Saturday noon Eastern so relative mock events sit inside the weekend window every day of the week.
+    vi.setSystemTime(new Date("2026-12-19T17:00:00Z"));
+    try {
+      useListing();
+      const { default: WeekendPage } = await import("../weekend/page");
+      render(<WeekendPage />);
+      expect(await screen.findByText("Evening concert still to come")).toBeInTheDocument();
+      expect(screen.queryByText("Morning storytime that already ended")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("are left off the calendar agenda", async () => {

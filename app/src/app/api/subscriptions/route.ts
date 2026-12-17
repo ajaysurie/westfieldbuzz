@@ -12,6 +12,7 @@ import { issueEmailToken, normalizeEmail } from "@/lib/server/email/tokens";
 import { enforceSignupRateLimit } from "@/lib/server/email/rate-limit";
 import {
   EmailProviderTimeoutError,
+  sendSignupNotification,
   sendSubscriptionConfirmation,
 } from "@/lib/server/email/sender";
 
@@ -149,6 +150,15 @@ export async function POST(request: Request) {
           { ok: false, message: "We couldn't start your signup. Please try again." },
           { status: 503 }
         );
+      }
+      try {
+        await sendSignupNotification({
+          email: result.subscriber.email,
+          event: "requested",
+          idempotencyKey: `notify-signup/${result.subscriber.id}/${result.subscriber.tokenVersion}`,
+        });
+      } catch (error) {
+        console.warn("Signup alert email failed", error instanceof Error ? error.message : "unknown");
       }
     }
     return NextResponse.json(PUBLIC_RESPONSE, { status: 202 });
