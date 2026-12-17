@@ -1,5 +1,6 @@
 import { render } from "@react-email/render";
 import { Resend } from "resend";
+import { SITE_ORIGIN } from "@/lib/site";
 import {
   FridayDigest,
   fridayDigestText,
@@ -88,6 +89,33 @@ export async function sendFridayDigest(input: {
     },
     { idempotencyKey: input.deliveryKey }
   ));
+  if (response.error || !response.data?.id) {
+    throw new Error(response.error?.message ?? "Resend did not return an email id");
+  }
+  return response.data.id;
+}
+
+export async function sendSignupNotification(input: {
+  email: string;
+  event: "requested" | "confirmed";
+  idempotencyKey: string;
+}): Promise<string> {
+  const adminUrl = `${SITE_ORIGIN}/admin/subscribers`;
+  const subject = input.event === "confirmed"
+    ? `New Westfield Buzz subscriber confirmed: ${input.email}`
+    : `New Westfield Buzz signup (pending): ${input.email}`;
+  const text = input.event === "confirmed"
+    ? `${input.email} confirmed their subscription to the Westfield Buzz Friday list.\n\nSubscribers: ${adminUrl}`
+    : `${input.email} just requested the Westfield Buzz Friday list (awaiting confirmation).\n\nSubscribers: ${adminUrl}`;
+  const response = await withDeadline(resendClient().emails.send(
+    {
+      from: senderAddress(),
+      to: replyToAddress(),
+      subject,
+      text,
+    },
+    { idempotencyKey: input.idempotencyKey }
+  ), 4_000);
   if (response.error || !response.data?.id) {
     throw new Error(response.error?.message ?? "Resend did not return an email id");
   }

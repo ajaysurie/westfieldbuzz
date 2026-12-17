@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     normalizeEmail: vi.fn((value: string) => value.trim().toLowerCase() || null),
     issueEmailToken: vi.fn(() => "signed-token"),
     saveAndLinkPreferences: vi.fn(),
+    sendSignupNotification: vi.fn(),
     sendSubscriptionConfirmation: vi.fn(),
   };
 });
@@ -38,6 +39,7 @@ vi.mock("@/lib/server/email/tokens", () => ({
 }));
 vi.mock("@/lib/server/email/sender", () => ({
   EmailProviderTimeoutError: mocks.TimeoutError,
+  sendSignupNotification: mocks.sendSignupNotification,
   sendSubscriptionConfirmation: mocks.sendSubscriptionConfirmation,
 }));
 
@@ -64,6 +66,7 @@ describe("POST /api/subscriptions", () => {
     mocks.recordConfirmationAttempt.mockResolvedValue("confirmation-1");
     mocks.confirmationAttemptDetails.mockResolvedValue({ confirmationUrl: "https://westfieldbuzz.com/subscribe/confirm?token=signed-token", idempotencyKey: "confirm/subscriber-1/4" });
     mocks.sendSubscriptionConfirmation.mockResolvedValue("provider-1");
+    mocks.sendSignupNotification.mockResolvedValue("notify-1");
     mocks.recordConfirmationAccepted.mockResolvedValue(undefined);
   });
 
@@ -91,7 +94,7 @@ describe("POST /api/subscriptions", () => {
     expect(mocks.recordConfirmationFailed).not.toHaveBeenCalled();
   });
 
-  it("records accepted confirmation delivery after a successful provider call", async () => {
+  it("records accepted confirmation delivery after a successful provider call and sends a signup alert", async () => {
     const response = await POST(request());
 
     expect(response.status).toBe(202);
@@ -99,6 +102,20 @@ describe("POST /api/subscriptions", () => {
     expect(mocks.recordConfirmationAccepted).toHaveBeenCalledWith({
       db: { kind: "db" }, deliveryId: "confirmation-1", providerEmailId: "provider-1",
     });
+    expect(mocks.sendSignupNotification).toHaveBeenCalledWith({
+      email: "reader@example.com",
+      event: "requested",
+      idempotencyKey: "notify-signup/subscriber-1/4",
+    });
+  });
+
+  it("still accepts the signup when the operator alert email fails", async () => {
+    mocks.sendSignupNotification.mockRejectedValue(new Error("Resend transient error"));
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toEqual({ ok: true, message: "Check your inbox to confirm Friday's list." });
   });
 
   it("links an optional token only when its verified email matches the submitted email", async () => {
