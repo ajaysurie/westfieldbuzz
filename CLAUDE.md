@@ -76,6 +76,10 @@ app/
 - Collections: `events`, `users`, `config`, ingestion ledgers (`eventSourceHealth`, `eventCandidates`, `sourceCandidates`, `crawlRuns`), email (`subscribers`, `digestEditions`, `digestDeliveries`)
 - Admin allowlist: `config/admin` document with `allowlist` array of emails
 
+## Adding events
+
+Adding an event is data, not a code change. Push it to `POST /api/ingest/agent-events` from any source (email, website, Instagram). See `docs/agent-ingest.md` for the payload.
+
 ## Seeding
 
 ```bash
