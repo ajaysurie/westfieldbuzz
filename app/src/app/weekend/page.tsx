@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import CollectionLinks from "@/components/CollectionLinks";
 import EventCard from "@/components/EventCard";
 import WeatherBanner from "@/components/WeatherBanner";
 import { FridaySignup } from "@/components/FridaySignup";
@@ -159,6 +160,8 @@ export default function WeekendPage() {
         <p className="events-source-note">
           Want more? <Link href="/events">Browse further ahead on the calendar</Link> or <Link href="/search">describe what you&apos;re in the mood for</Link>.
         </p>
+
+        <CollectionLinks current="weekend" />
 
         <section className="friday-strip weekend-signup" aria-label="Friday email signup">
           <div><p className="eyebrow">Friday email</p><h2>Plan next weekend, too.</h2><p>A short list of local events, every Friday morning. Free.</p></div>

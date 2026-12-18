@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import EventDetailClient from "./EventDetailClient";
 import { getPublishedEventById } from "@/lib/server/event-query/firestore-event-repository";
-import { buildEventJsonLd } from "@/lib/seo/event-jsonld";
+import { buildEventJsonLd, jsonLdScript } from "@/lib/seo/event-jsonld";
 import { clipAtWord, townSuffix } from "@/lib/events/display-text";
 
 type Props = { params: Promise<{ id: string }> };
@@ -51,7 +51,7 @@ export default async function EventDetailPage({ params }: Props) {
   let jsonLd: string | null = null;
   try {
     const event = await getPublishedEventById(eventId);
-    if (event) jsonLd = JSON.stringify(buildEventJsonLd(event));
+    if (event) jsonLd = jsonLdScript(buildEventJsonLd(event));
   } catch {
     // Admin credentials are absent in local dev; the client still renders.
   }
