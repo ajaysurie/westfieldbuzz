@@ -73,6 +73,8 @@ describe("selectCollectionEvents", () => {
       music("5pm", { date: "2026-12-19T22:00:00Z" }),
       music("time-unknown", { date: "2026-12-20T05:00:00Z" }),
       music("family", { title: "Family Sing-Along" }),
+      music("disney", { title: "Disney's Frozen at CDC Theatre", category: "Entertainment" }),
+      music("train", { title: "The Polar Express in 35mm", category: "Entertainment" }),
     ])).toEqual(["5pm"]);
   });
 });
@@ -118,6 +120,11 @@ describe.each(EVENT_COLLECTIONS)("/$slug", (collection) => {
 });
 
 describe("collection pages", () => {
+  it("does not put the outdoor street scene on the indoor list", async () => {
+    expect(await renderPage("rainy-day")).toContain('src="/header-rainy-day.webp"');
+    expect(await renderPage("kids-activities")).toContain('src="/header-events.webp"');
+  });
+
   it("escapes listing text inside the JSON-LD script", async () => {
     store.events = [publishedEvent({ title: "</script><script>alert(1)</script>", category: "Family & Kids" })];
     expect(await renderPage("kids-activities")).not.toContain("<script>alert");

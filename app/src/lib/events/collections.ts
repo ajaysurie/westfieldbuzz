@@ -20,6 +20,8 @@ export interface EventCollection {
   description: string;
   /** What gets an event onto this list, in words a reader can check. */
   rule: string;
+  /** Header illustration, when the shared street scene would contradict the list. */
+  art?: string;
   matches: (event: SearchableEvent) => boolean;
 }
 
@@ -31,11 +33,14 @@ const EASTERN_HOUR = new Intl.DateTimeFormat("en-US", {
 
 const DATE_NIGHT_CATEGORIES: readonly string[] = ["Music", "Food & Drink", "Entertainment", "Arts & Culture"];
 const FOR_CHILDREN = /\b(?:kids?|child(?:ren)?|famil(?:y|ies)|toddlers?|tots?|teens?|tweens?|grades?|story ?time|pajamas|mini camp|students?)\b/i;
+// Evening shows made for children whose titles never say so.
+const CHILDRENS_SHOW = /\b(?:disney|pixar|polar express|santa)\b/i;
 
 function isDateNight(event: SearchableEvent): boolean {
   return DATE_NIGHT_CATEGORIES.includes(event.category)
     && Number(EASTERN_HOUR.format(new Date(event.date))) >= 17
     && !FOR_CHILDREN.test(event.title)
+    && !CHILDRENS_SHOW.test(event.title)
     && (event.maxAge == null || event.maxAge >= 21);
 }
 
@@ -74,6 +79,7 @@ const COLLECTIONS: Record<CollectionSlug, EventCollection> = {
     metaTitle: "Rainy day activities near Westfield, NJ",
     description: "Indoor things to do in Westfield, Cranford, Summit, Rahway, and nearby NJ towns. Only events with a confirmed indoor spot.",
     rule: "Only events confirmed indoors, like a theater or a library meeting room. If we can't tell, it isn't here.",
+    art: "/header-rainy-day.webp",
     matches: isConfirmedIndoor,
   },
 };

@@ -66,7 +66,7 @@ export default async function CollectionPage({ slug }: { slug: CollectionSlug })
             <h1>{collection.heading} <em>around town.</em></h1>
             <p className="collection-rule">{collection.rule}</p>
           </div>
-          <img src="/header-events.webp" alt="" aria-hidden="true" />
+          <img className={collection.art && "collection-art"} src={collection.art ?? "/header-events.webp"} alt="" aria-hidden="true" />
         </div>
       </header>
 

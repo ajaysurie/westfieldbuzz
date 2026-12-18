@@ -2288,6 +2288,9 @@ a {
 /* Themed event lists (/kids-activities, /free-events, ...) and /calendars */
 .collection-rule { max-width: 480px; text-wrap: pretty; }
 
+/* The category illustrations sit on white paper; multiply lets the header color through. */
+.events-header .collection-art { mix-blend-mode: multiply; }
+
 .collection-calendar-link {
   min-height: 40px;
   display: inline-flex;
