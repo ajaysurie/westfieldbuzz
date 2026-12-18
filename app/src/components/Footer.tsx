@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EVENT_COLLECTIONS } from "@/lib/events/collections";
 import { CONTACT_EMAIL } from "@/lib/site";
 
 export default function Footer() {
@@ -19,10 +20,14 @@ export default function Footer() {
           <div>
             <Link href="/">This week</Link>
             <Link href="/events">Calendar</Link>
-            <a href="webcal://www.westfieldbuzz.com/calendar.ics">Subscribe in your calendar</a>
+            <Link href="/calendars">Subscribe in your calendar</Link>
             <Link href="/subscribe">Get the Friday list</Link>
             <Link href="/sources">Sources</Link>
             <Link href="/feedback">Suggest an event or fix</Link>
+          </div>
+          <div>
+            <Link href="/weekend">This weekend</Link>
+            {EVENT_COLLECTIONS.map(({ slug, heading }) => <Link key={slug} href={`/${slug}`}>{heading}</Link>)}
           </div>
           <div>
             <Link href="/agents">For agents</Link>

@@ -14,6 +14,11 @@ describe("cleanDescription", () => {
       .toBe("(ages 3-5 with an adult) Wonder & respect…");
   });
 
+  it("decodes accented letters and Spanish punctuation, keeping case", () => {
+    expect(cleanDescription("Manga Caf&eacute;, &iexcl;Ni&ntilde;os! &Eacute;clairs &amp; gl&ouml;gg &bogus;"))
+      .toBe("Manga Café, ¡Niños! Éclairs & glögg &bogus;");
+  });
+
   it("strips tags that were entity-escaped", () => {
     expect(cleanDescription("&lt;p&gt;Live jazz&lt;/p&gt;")).toBe("Live jazz");
   });

@@ -45,11 +45,13 @@ export function eventPageUrl(id: string, siteOrigin = SITE_ORIGIN): string {
   return `${siteOrigin}/events/${encodeURIComponent(id)}`;
 }
 
-export function buildEventJsonLd(
-  event: Pick<
+type JsonLdEvent = Pick<
     SearchableEvent,
     "id" | "title" | "description" | "date" | "endDate" | "location" | "town" | "status" | "sourceUrl" | "imageUrl"
-  > & Partial<Pick<SearchableEvent, "isFree" | "costAmount" | "minAge" | "maxAge">>,
+  > & Partial<Pick<SearchableEvent, "isFree" | "costAmount" | "minAge" | "maxAge">>;
+
+export function buildEventJsonLd(
+  event: JsonLdEvent,
   siteOrigin = SITE_ORIGIN,
 ): EventJsonLd {
   const locationName = event.location?.trim() || event.town?.trim() || "Westfield area";
@@ -84,4 +86,25 @@ export function buildEventJsonLd(
     jsonLd.typicalAgeRange = `${event.minAge ?? 0}-${event.maxAge ?? ""}`;
   }
   return jsonLd;
+}
+
+/** schema.org ItemList for a page that lists events, each with the facts its own page publishes. */
+export function buildEventListJsonLd(name: string, path: string, events: JsonLdEvent[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name,
+    url: `${SITE_ORIGIN}${path}`,
+    numberOfItems: events.length,
+    itemListElement: events.map((event, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      item: buildEventJsonLd(event),
+    })),
+  };
+}
+
+/** Serialized for a script tag. Listing text comes from outside sources, so "<" is escaped. */
+export function jsonLdScript(data: object): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
 }

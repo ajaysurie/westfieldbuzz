@@ -1,6 +1,28 @@
+import type { SearchableEvent } from "@/lib/search/event-retrieval";
 import { SITE_ORIGIN } from "@/lib/site";
 
 const LOCAL_TIME_ZONE = "America/New_York";
+
+/** RFC 5545 requires a definition for every TZID used; Outlook enforces it. */
+const VTIMEZONE = [
+  "BEGIN:VTIMEZONE",
+  `TZID:${LOCAL_TIME_ZONE}`,
+  "BEGIN:DAYLIGHT",
+  "TZOFFSETFROM:-0500",
+  "TZOFFSETTO:-0400",
+  "TZNAME:EDT",
+  "DTSTART:20070311T020000",
+  "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU",
+  "END:DAYLIGHT",
+  "BEGIN:STANDARD",
+  "TZOFFSETFROM:-0400",
+  "TZOFFSETTO:-0500",
+  "TZNAME:EST",
+  "DTSTART:20071104T020000",
+  "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU",
+  "END:STANDARD",
+  "END:VTIMEZONE",
+];
 
 export interface CalendarEventInput {
   id: string;
@@ -134,8 +156,37 @@ export function buildCalendar(
           "X-PUBLISHED-TTL:PT6H",
         ]
       : []),
+    ...VTIMEZONE,
     ...events.flatMap((event) => eventLines(event, generatedAt)),
     "END:VCALENDAR",
   ];
   return `${lines.map(foldLine).join("\r\n")}\r\n`;
+}
+
+/** A subscribable feed of published events, cached at the edge for an hour. */
+export function calendarFeedResponse(
+  events: SearchableEvent[],
+  options: { name: string; filename: string; generatedAt?: Date },
+): Response {
+  const calendar = buildCalendar(
+    events.map((event) => ({
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      start: new Date(event.date),
+      end: event.endDate ? new Date(event.endDate) : null,
+      location: event.location,
+      town: event.town,
+      sourceUrl: event.sourceUrl,
+      cancelled: event.status === "cancelled",
+    })),
+    options,
+  );
+  return new Response(calendar, {
+    headers: {
+      "Content-Type": "text/calendar; charset=utf-8",
+      "Content-Disposition": `inline; filename="${options.filename}"`,
+      "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+    },
+  });
 }

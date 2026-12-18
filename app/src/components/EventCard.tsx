@@ -9,12 +9,15 @@ import EventStatusBadge, { hasNoteworthyStatus } from "@/components/EventStatusB
 import { formatTimeRange, townSuffix } from "@/lib/events/display-text";
 import { effectiveAvailability } from "@/lib/events/feed-order";
 
-function toDate(timestamp: Timestamp | null | undefined): Date | null {
-  if (!timestamp) return null;
-  return timestamp.toDate ? timestamp.toDate() : new Date(timestamp as unknown as string);
+/** Server-rendered pages pass ISO strings; Timestamps do not serialize to the client. */
+type DateValue = Timestamp | string | null | undefined;
+
+function toDate(value: DateValue): Date | null {
+  if (!value) return null;
+  return typeof value === "object" && value.toDate ? value.toDate() : new Date(value as string);
 }
 
-export function formatEventDate(timestamp: Timestamp | null): string {
+export function formatEventDate(timestamp: DateValue): string {
   const date = toDate(timestamp);
   if (!date) return "Date to be confirmed";
   return date.toLocaleDateString("en-US", {
@@ -25,7 +28,7 @@ export function formatEventDate(timestamp: Timestamp | null): string {
   });
 }
 
-export function formatEventTime(timestamp: Timestamp | null): string {
+export function formatEventTime(timestamp: DateValue): string {
   const date = toDate(timestamp);
   if (!date) return "";
   return date.toLocaleTimeString("en-US", {
@@ -43,8 +46,13 @@ function onlyRepeatsTitle(description: string, title: string): boolean {
 }
 
 
+export type EventCardEvent = Pick<
+  Event,
+  "id" | "title" | "description" | "location" | "town" | "category" | "status" | "availability" | "freshnessStatus" | "imageUrl"
+> & { date: DateValue; endDate: DateValue };
+
 interface EventCardProps {
-  event: Event;
+  event: EventCardEvent;
   dark?: boolean;
   showInterested?: boolean;
   recurrenceLabel?: string;

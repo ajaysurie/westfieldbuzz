@@ -4,9 +4,19 @@ const SOLD_OUT_RE = /\b(at capacity|sold out|registration (?:is )?closed|no long
 const WAITLIST_RE = /\b(waitlist(?:ed| only)?|wait list(?:ed| only)?)\b/i;
 const MULTI_DAY_HOURS = 18;
 
-function toDate(value: Event["date"] | Event["endDate"]): Date | null {
+type DateValue = Event["date"] | string | null;
+
+/** What dedupe reads. Client events carry Timestamps, server events ISO strings. */
+type DedupableEvent = Pick<Event, "title" | "description" | "imageUrl" | "sourceUrl"> & {
+  date: DateValue;
+  endDate: DateValue;
+};
+
+function toDate(value: DateValue): Date | null {
   if (!value) return null;
-  return typeof value.toDate === "function" ? value.toDate() : new Date(value as unknown as string);
+  return typeof value === "object" && typeof value.toDate === "function"
+    ? value.toDate()
+    : new Date(value as string);
 }
 
 function normalizeTitle(title: string): string {
@@ -59,7 +69,7 @@ export function isRestrictedEvent(
   return avail === "sold-out" || avail === "waitlist";
 }
 
-function richnessScore(event: Event): number {
+function richnessScore(event: DedupableEvent): number {
   let score = 0;
   if (event.imageUrl && /^https?:\/\//i.test(event.imageUrl)) score += 3;
   if (event.description && event.description.trim().length > 24) score += 2;
@@ -73,8 +83,8 @@ function richnessScore(event: Event): number {
  * when two sources ingest the same ribbon-cutting or grand opening, even if one
  * adds "and Ribbon Cutting" to the end of the title).
  */
-export function dedupeDayEvents(events: Event[]): Event[] {
-  const kept: Array<{ event: Event; norm: string; hour: string }> = [];
+export function dedupeDayEvents<T extends DedupableEvent>(events: T[]): T[] {
+  const kept: Array<{ event: T; norm: string; hour: string }> = [];
 
   for (const event of events) {
     const start = toDate(event.date);

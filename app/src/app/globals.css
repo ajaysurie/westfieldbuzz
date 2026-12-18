@@ -1721,7 +1721,7 @@ a {
 .site-footer p { margin: 4px 0 0; color: var(--ink-muted); font-size: 0.76rem; }
 .site-footer a { color: inherit; }
 .site-footer__credit { font-size: 0.7rem !important; }
-.site-footer nav { display: flex; gap: 46px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 20px 46px; }
 .site-footer nav > div { display: grid; align-content: start; gap: 2px; }
 .site-footer nav a { min-height: 40px; display: flex; align-items: center; color: var(--ink-light); font-size: 0.76rem; text-decoration: none; }
 .site-footer__copyright { margin-top: 28px !important; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -2283,4 +2283,78 @@ a {
   .subscribe-page__intro { padding: 40px 0 22px; }
   .friday-strip__facts { gap: 12px; }
   .friday-strip__facts dd { font-size: 1.3rem; }
+}
+
+/* Themed event lists (/kids-activities, /free-events, ...) and /calendars */
+.collection-rule { max-width: 480px; text-wrap: pretty; }
+
+/* The category illustrations sit on white paper; multiply lets the header color through. */
+.events-header .collection-art { mix-blend-mode: multiply; }
+
+.collection-calendar-link {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.collection-links { margin: 46px 0; }
+.collection-links h2 {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 400;
+}
+.collection-links ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.collection-links a,
+.calendar-feed__actions :is(a, button) {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-pure);
+  color: var(--ink-light);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+.collection-links a:hover,
+.calendar-feed__actions :is(a, button):hover { border-color: var(--accent); color: var(--accent); }
+
+.calendar-feeds { margin: 0; padding: 0; list-style: none; }
+.calendar-feed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 32px;
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 90px;
+}
+.calendar-feed h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 400;
+}
+.calendar-feed p { max-width: 460px; margin: 4px 0 0; color: var(--ink-light); font-size: 0.86rem; line-height: 1.55; text-wrap: pretty; }
+.calendar-feed__actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+.calendar-feed__actions a:first-child { border-color: var(--accent); background: var(--accent); color: white; }
+
+@media (max-width: 760px) {
+  .calendar-feed { display: block; }
+  .calendar-feed__actions { margin-top: 14px; }
 }

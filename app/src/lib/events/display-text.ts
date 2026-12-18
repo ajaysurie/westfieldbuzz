@@ -18,7 +18,25 @@ const NAMED_ENTITIES: Record<string, string> = {
   lsquo: "‘",
   rdquo: "”",
   ldquo: "“",
+  iexcl: "¡",
+  iquest: "¿",
 };
+
+/** Accented letters are named letter-then-accent: "&eacute;" is é, "&Ntilde;" is Ñ. */
+const COMBINING_ACCENTS: Record<string, string> = {
+  grave: "\u0300",
+  acute: "\u0301",
+  circ: "\u0302",
+  tilde: "\u0303",
+  uml: "\u0308",
+  ring: "\u030a",
+  cedil: "\u0327",
+};
+
+function accentedLetter(entity: string): string | null {
+  const accent = COMBINING_ACCENTS[entity.slice(1)];
+  return accent ? (entity[0] + accent).normalize("NFC") : null;
+}
 
 function decodeEntities(value: string): string {
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
@@ -28,7 +46,7 @@ function decodeEntities(value: string): string {
         : parseInt(entity.slice(1), 10);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
     }
-    return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+    return NAMED_ENTITIES[entity.toLowerCase()] ?? accentedLetter(entity) ?? match;
   });
 }
 

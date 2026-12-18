@@ -1,8 +1,12 @@
 import type { MetadataRoute } from "next";
 import { createFirestoreEventRepository } from "@/lib/server/event-query/firestore-event-repository";
+import { EVENT_COLLECTIONS } from "@/lib/events/collections";
 import { eventPageUrl } from "@/lib/seo/event-jsonld";
 import { DEFAULT_SEARCH_HORIZON_DAYS } from "@/lib/search/event-retrieval";
 import { SITE_ORIGIN } from "@/lib/site";
+
+// Without this the sitemap is built once per deploy and misses every event added since.
+export const revalidate = 3600;
 
 const BASE_URL = SITE_ORIGIN;
 
@@ -10,6 +14,10 @@ const STATIC_ROUTES: MetadataRoute.Sitemap = [
   { url: BASE_URL, lastModified: new Date(), changeFrequency: "weekly", priority: 1 },
   { url: `${BASE_URL}/weekend`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
   { url: `${BASE_URL}/events`, lastModified: new Date(), changeFrequency: "daily", priority: 0.9 },
+  ...EVENT_COLLECTIONS.map(({ slug }) => ({
+    url: `${BASE_URL}/${slug}`, lastModified: new Date(), changeFrequency: "daily" as const, priority: 0.9,
+  })),
+  { url: `${BASE_URL}/calendars`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.6 },
   { url: `${BASE_URL}/search`, lastModified: new Date(), changeFrequency: "daily", priority: 0.8 },
   { url: `${BASE_URL}/subscribe`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.5 },
   { url: `${BASE_URL}/sources`, lastModified: new Date(), changeFrequency: "monthly", priority: 0.4 },
