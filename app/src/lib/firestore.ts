@@ -26,7 +26,7 @@ import type {
   ManualVerification,
 } from "./events/types";
 import { normalizeCategory } from "./events/normalize";
-import { isWithinVerificationAge } from "./events/freshness";
+import { isRecheckedSource, isWithinVerificationAge, MANUAL_SOURCE_ID } from "./events/freshness";
 import { readCostAndAge } from "@/lib/events/doc-facts";
 import { cleanDescription, cleanLocation, cleanTitle } from "@/lib/events/display-text";
 
@@ -129,7 +129,14 @@ function eventFromSnapshot(id: string, data: Record<string, unknown>): Event {
       || data.availability === "waitlist" || data.availability === "sold-out"
       ? data.availability
       : "unknown",
+    // The watchdog used to expire these; ignore any mark it left.
+    ...(isRecheckedSource(data.sourceId) ? {} : { freshnessStatus: "current" }),
   } as Event;
+}
+
+function isPubliclyFresh(event: Event): boolean {
+  return event.freshnessStatus === "current"
+    && isWithinVerificationAge({ sourceId: event.sourceId, lastVerifiedAt: event.lastVerifiedAt?.toDate?.() });
 }
 
 export const MAX_PUBLIC_EVENT_LIMIT = 200;
@@ -181,7 +188,7 @@ export async function getPublicEvents(input: {
   ));
   return snap.docs
     .map((document) => eventFromSnapshot(document.id, document.data()))
-    .filter((event) => event.freshnessStatus === "current" && isWithinVerificationAge(event.lastVerifiedAt?.toDate?.()));
+    .filter((event) => isPubliclyFresh(event));
 }
 
 export async function getPublishedEventById(id: string): Promise<Event | null> {
@@ -194,7 +201,7 @@ export async function getPublishedEventById(id: string): Promise<Event | null> {
   const document = snap.docs[0];
   if (!document) return null;
   const event = eventFromSnapshot(document.id, document.data());
-  return event.freshnessStatus === "current" && isWithinVerificationAge(event.lastVerifiedAt?.toDate?.())
+  return isPubliclyFresh(event)
     ? event : null;
 }
 
@@ -302,7 +309,7 @@ export async function createEvent(data: {
     freshnessStatus: "current",
     status: "scheduled",
     availability: "unknown",
-    sourceId: "manual-admin",
+    sourceId: MANUAL_SOURCE_ID,
     sourceEventId: ref.id,
     town: data.town?.trim() || "Westfield",
     provenance: "manual",

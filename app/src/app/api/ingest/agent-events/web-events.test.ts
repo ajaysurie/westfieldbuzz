@@ -50,7 +50,6 @@ describe("events from email and the web", () => {
   it("publishes an event that has a source name and no link, in Eastern time", async () => {
     expect(await push(CAROLERS)).toMatchObject({
       source: "muse-agent-web", accepted: 1, created: 1, dropped: [], held: [],
-      visibleUntil: "2026-12-20T05:00:00.000Z",
     });
     const [event] = listed();
     expect(event).toMatchObject({
@@ -76,6 +75,13 @@ describe("events from email and the web", () => {
     expect(await push({ ...CAROLERS, external_id: "carolers-2026", title: "Carolers (rain date)", date: "2026-12-20T12:00", endDate: "2026-12-20T15:00" }))
       .toMatchObject({ created: 0, updated: 1 });
     expect(listed().map(({ title }) => title)).toEqual(["Carolers (rain date)"]);
+  });
+
+  it("marks an event cancelled, and rejects a status it does not know", async () => {
+    await push(CAROLERS);
+    expect(await push({ ...CAROLERS, status: "cancelled" })).toMatchObject({ created: 0, updated: 1 });
+    expect(listed().map(({ status }) => status)).toEqual(["cancelled"]);
+    expect(await dropReason({ ...CAROLERS, status: "maybe" })).toContain("status must be");
   });
 
   it("keeps the same title and day from two sources apart, by source_id, name, or link", async () => {

@@ -4,6 +4,7 @@ import {
   issueLabelFor,
   selectDigestEvents,
 } from "../digest";
+import { emailProps } from "../delivery";
 import {
   eventFixture,
   FRIDAY,
@@ -31,6 +32,36 @@ describe("Friday digest editions", () => {
 
     expect(edition.status).toBe("held");
     expect(edition.holdReason).toBe("stale-inventory");
+  });
+
+  it("includes an event added weeks ago from an email, next to freshly checked ones", () => {
+    const edition = buildDigestEdition({ now: FRIDAY, events: [
+      eventFixture({ id: "crawled" }),
+      eventFixture({ id: "email", sourceId: "muse-agent-web", lastVerifiedAt: "2026-07-21T10:00:00.000Z" }),
+      eventFixture({ id: "unconfirmed", sourceId: "wml-libcal", lastVerifiedAt: "2026-07-21T10:00:00.000Z" }),
+    ] });
+
+    expect(edition.status).toBe("ready");
+    expect(edition.genericEventIds.sort()).toEqual(["crawled", "email"]);
+  });
+
+  it("is still held when the crawlers stopped and only added events are left", () => {
+    const old = "2026-07-21T10:00:00.000Z";
+    const edition = buildDigestEdition({ now: FRIDAY, events: [
+      eventFixture({ id: "email", sourceId: "muse-agent-web", lastVerifiedAt: old }),
+      eventFixture({ id: "crawled", lastVerifiedAt: old }),
+    ] });
+
+    expect(edition).toMatchObject({ status: "held", holdReason: "stale-inventory", genericEventIds: [] });
+  });
+
+  it("links an event that has no source link to its own page", () => {
+    const edition = buildDigestEdition({ now: FRIDAY, events: [eventFixture({ id: "email", sourceUrl: "" }), eventFixture({ id: "web" })] });
+    const props = emailProps({
+      edition, eventIds: ["email", "web"], personalized: false, siteOrigin: "https://www.westfieldbuzz.com",
+      unsubscribePageUrl: "https://example.com/u", oneClickUnsubscribeUrl: "https://example.com/o",
+    });
+    expect(props.events.map(({ url }) => url)).toEqual(["https://www.westfieldbuzz.com/events/email", "https://events.example/web"]);
   });
 
   it("retains weather-dependent events in the digest inventory", () => {

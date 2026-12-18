@@ -14,6 +14,7 @@ import {
   type DigestPreferences,
   type DigestSelection,
 } from "./digest";
+import { isRecheckedSource } from "@/lib/events/freshness";
 import { cleanLocation, cleanTitle } from "@/lib/events/display-text";
 
 const SEND_LEASE_MINUTES = 15;
@@ -187,8 +188,9 @@ function eventFromDocument(id: string, data: FirebaseFirestore.DocumentData): Di
       ? data.availability
       : "unknown",
     sourceUrl: data.sourceUrl,
+    ...(typeof data.sourceId === "string" ? { sourceId: data.sourceId } : {}),
     publicationStatus: "published",
-    freshnessStatus: data.freshnessStatus === "missing" || data.freshnessStatus === "stale"
+    freshnessStatus: isRecheckedSource(data.sourceId) && (data.freshnessStatus === "missing" || data.freshnessStatus === "stale")
       ? data.freshnessStatus
       : "current",
     lastVerifiedAt: lastVerifiedAt.toISOString(),
@@ -544,7 +546,7 @@ export function emailProps(input: {
       when: formatter.format(new Date(event.date)),
       location: event.location,
       town: event.town,
-      url: event.sourceUrl,
+      url: event.sourceUrl || new URL(`/events/${encodeURIComponent(event.id)}`, input.siteOrigin).toString(),
       statusLabel: statusLabel(event),
     }];
   };

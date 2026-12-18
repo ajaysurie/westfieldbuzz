@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { EVENT_CATEGORIES } from "@/lib/events/types";
 import { getAdminDb } from "@/lib/server/firebase-admin";
-import { MAX_PUBLIC_VERIFICATION_AGE_HOURS } from "@/lib/events/freshness";
 import { authorizeAgentIngest } from "@/lib/server/ingestion/agent-auth";
 import { AGENT_PUSHES, parseAgentSource, type AgentSource } from "@/lib/server/ingestion/agent-source";
 import { reconcileSource } from "@/lib/server/ingestion/firestore-repository";
@@ -124,6 +123,14 @@ function validateEvent(
     return drop(`out of area: ${verdict.place} is ${verdict.miles.toFixed(1)} mi away`);
   }
 
+  let status: SourceObservation["status"] = "scheduled";
+  if (source.kind === "web" && event.status !== undefined && event.status !== null && event.status !== "") {
+    if (event.status !== "scheduled" && event.status !== "cancelled" && event.status !== "postponed") {
+      return drop("status must be scheduled, cancelled, or postponed");
+    }
+    status = event.status;
+  }
+
   const observation: SourceObservation = {
     title,
     description,
@@ -132,7 +139,7 @@ function validateEvent(
     location,
     town,
     category: category as SourceObservation["category"],
-    status: "scheduled",
+    status,
     availability: "unknown",
     sourceId: AGENT_PUSHES[source.kind].policy.id,
     sourceEventId: source.eventKey(title, date),
@@ -307,8 +314,6 @@ export async function POST(request: Request) {
     dropped,
     ...totals,
     held,
-    // Public pages hide anything not checked again by then; pushing it again renews it.
-    visibleUntil: new Date(now.getTime() + MAX_PUBLIC_VERIFICATION_AGE_HOURS * 3_600_000).toISOString(),
     images: { stored: imagesStored, reused: imagesReused, failed: imageFailures },
   });
 }

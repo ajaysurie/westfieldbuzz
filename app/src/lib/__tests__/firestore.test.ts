@@ -83,6 +83,19 @@ describe("public event reads", () => {
     });
   });
 
+  it("keeps events added once listed for as long as they are ahead, and hides unconfirmed crawled ones", async () => {
+    const old = { toDate: () => new Date(Date.now() - 30 * 86_400_000) };
+    mockGetDocs.mockResolvedValue({
+      docs: [
+        ["by-hand", "manual-admin", "current"], ["marked-by-old-watchdog", "manual-admin", "stale"],
+        ["from-email", "muse-agent-web", "current"], ["instagram", "muse-agent-instagram", "current"],
+        ["library", "wml-libcal", "current"],
+      ].map(([id, sourceId, freshnessStatus]) => ({ id, data: () => ({ title: id, sourceId, freshnessStatus, lastVerifiedAt: old }) })),
+    });
+    const events = await getPublicEvents({ from: new Date(), to: new Date() });
+    expect(events.map(({ id }) => id)).toEqual(["by-hand", "marked-by-old-watchdog", "from-email"]);
+  });
+
   it("returns null for a missing or unpublished detail without a direct document read", async () => {
     mockGetDocs.mockResolvedValue({ docs: [] });
 

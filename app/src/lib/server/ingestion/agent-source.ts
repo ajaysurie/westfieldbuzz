@@ -1,3 +1,4 @@
+import { AGENT_WEB_SOURCE_ID } from "@/lib/events/freshness";
 import { easternDateKey } from "@/lib/events/weekend";
 import { canonicalIdentityText } from "./identity";
 import type { EventSourcePolicy } from "./types";
@@ -30,7 +31,7 @@ export const AGENT_PUSHES = {
   web: {
     policy: {
       ...INSTAGRAM_POLICY,
-      id: "muse-agent-web",
+      id: AGENT_WEB_SOURCE_ID,
       name: "Muse agent web and email push",
       url: "https://www.westfieldbuzz.com",
       allowedHosts: [],

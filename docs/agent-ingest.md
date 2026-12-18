@@ -40,6 +40,7 @@ A request takes up to 100 events. Instagram and other events can share a request
 | `location` | Yes | The venue or corner. |
 | `town` | Yes | Places known to be more than 10 miles from Westfield are dropped. |
 | `category` | No | One of `EVENT_CATEGORIES` in `app/src/lib/events/types.ts`. The default is `Community`. |
+| `status` | No | `scheduled` (default), `cancelled`, or `postponed`. |
 | `description` | No | Cut at 4,000 characters. |
 
 `image_url` works only for Instagram posts. On other events it is reported and ignored.
@@ -57,11 +58,13 @@ Send `instagram_handle` and `post_url` instead of the `source_` fields. `post_ur
 
 Each push with Instagram events must hold the whole current Instagram list. An Instagram event that is missing from three pushes in a row is taken down.
 
-## Keep events visible
+## How long events stay up
 
-The site hides any event that has not been checked for 36 hours. The response gives that time as `visibleUntil`. Push each upcoming event again every day until it happens. Pushing it again does not make a copy.
+- **Email and website events** stay up until they are over. Push each one once. Push it again only to change it.
+- **Instagram events** are hidden 36 hours after the last push that included them. Push the whole list every day.
+- **Events from venue and town calendars** are hidden after 36 hours without a successful check. The site checks them every morning.
 
-Leaving a web or email event out of a push does not take it down right away. It disappears at its `visibleUntil`, so to remove one, stop pushing it.
+To cancel an email or website event, push it again with the same source and title (or `external_id`) and `"status": "cancelled"`. Leaving it out of a push does nothing. An admin can remove an event at `/admin/events`.
 
 ## Read the response
 
