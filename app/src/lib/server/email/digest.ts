@@ -1,4 +1,5 @@
 import type { EventAvailability, EventCategory, EventFreshness, EventStatus } from "../../events/types";
+import { isRecheckedSource } from "../../events/freshness";
 
 export const DIGEST_EVENT_LIMIT = 8;
 export const DIGEST_CANDIDATE_LIMIT = 60;
@@ -16,6 +17,7 @@ export interface DigestEventSnapshot {
   status: EventStatus;
   availability: EventAvailability;
   sourceUrl: string;
+  sourceId?: string;
   publicationStatus: "published";
   freshnessStatus: EventFreshness;
   lastVerifiedAt: string;
@@ -123,12 +125,16 @@ export function buildDigestEdition(input: {
   );
   const windowEnd = new Date(input.now.getTime() + 10 * 24 * 60 * 60 * 1000);
   const upcoming = input.events.filter((event) => eventIsUpcoming(event, input.now, windowEnd));
-  const current = upcoming
+  const recentlyVerified = (event: DigestEventSnapshot) => dateValue(event.lastVerifiedAt) >= inventoryCutoff.getTime();
+  const sendable = upcoming
     .filter(eventIsSendable)
-    .filter((event) => dateValue(event.lastVerifiedAt) >= inventoryCutoff.getTime())
+    .filter((event) => !isRecheckedSource(event.sourceId) || recentlyVerified(event))
     .sort(stableEventOrder)
     .slice(0, DIGEST_CANDIDATE_LIMIT);
-  const held = current.length === 0;
+  // Events added once never age, so they cannot show that the crawlers ran. Without
+  // one recently checked event the edition is held, not sent nearly empty.
+  const held = !sendable.some(recentlyVerified);
+  const current = held ? [] : sendable;
   const end = current.length > 0
     ? new Date(Math.max(...current.slice(0, DIGEST_EVENT_LIMIT).map((event) => dateValue(event.date))))
     : new Date(input.now.getTime() + 2 * 24 * 60 * 60 * 1000);
@@ -138,7 +144,7 @@ export function buildDigestEdition(input: {
     status: held ? "held" : "ready",
     holdReason: held
       ? upcoming.some((event) => event.freshnessStatus !== "current"
-        || dateValue(event.lastVerifiedAt) < inventoryCutoff.getTime())
+        || !recentlyVerified(event))
         ? "stale-inventory"
         : "empty-inventory"
       : null,

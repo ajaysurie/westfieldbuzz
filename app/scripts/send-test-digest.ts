@@ -23,6 +23,7 @@ import {
 import { db } from "../src/lib/firebase";
 import { buildDigestEdition, selectDigestEvents } from "../src/lib/server/email/digest";
 import { emailProps } from "../src/lib/server/email/delivery";
+import { isRecheckedSource } from "../src/lib/events/freshness";
 import { normalizeCategory } from "../src/lib/events/normalize";
 import { FridayDigest, fridayDigestText } from "../src/emails/FridayDigest";
 import type { DigestEventSnapshot } from "../src/lib/server/email/digest";
@@ -81,8 +82,9 @@ function snapshot(id: string, data: Record<string, unknown>): DigestEventSnapsho
       || data.availability === "waitlist" || data.availability === "sold-out"
       ? data.availability : "unknown",
     sourceUrl: data.sourceUrl,
+    ...(typeof data.sourceId === "string" ? { sourceId: data.sourceId } : {}),
     publicationStatus: "published",
-    freshnessStatus: data.freshnessStatus === "missing" || data.freshnessStatus === "stale"
+    freshnessStatus: isRecheckedSource(data.sourceId) && (data.freshnessStatus === "missing" || data.freshnessStatus === "stale")
       ? data.freshnessStatus : "current",
     lastVerifiedAt: lastVerifiedAt.toISOString(),
     minAge: finite(data.minAge) ?? finite(ageRange?.min),

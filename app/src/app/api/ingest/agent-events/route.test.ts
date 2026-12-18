@@ -56,7 +56,7 @@ describe("agent events ingest route", () => {
     vi.clearAllMocks();
     process.env.AGENT_INGEST_KEY = TEST_KEY;
     mocks.reconcileSource.mockResolvedValue({
-      created: 1, updated: 0, verified: 0, candidates: 0, safetyHeld: false,
+      created: 1, updated: 0, verified: 0, candidates: 0, safetyHeld: false, actions: [],
     });
     mocks.createFirebaseImageStore.mockReturnValue({ find: vi.fn(), save: vi.fn() });
     mocks.storeInstagramImage.mockImplementation(async ({ shortcode }: { shortcode: string }) => ({

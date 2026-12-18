@@ -1,5 +1,5 @@
 import { normalizeCategory } from "@/lib/events/normalize";
-import { isWithinVerificationAge } from "@/lib/events/freshness";
+import { isRecheckedSource, isWithinVerificationAge } from "@/lib/events/freshness";
 import type {
   EventQueryWindow,
   EventRepository,
@@ -83,7 +83,7 @@ function mapEvent(id: string, data: Record<string, unknown>): SearchableEvent | 
       : "scheduled",
     availability: data.availability === "available" || data.availability === "registration-required" || data.availability === "waitlist" || data.availability === "sold-out" ? data.availability : "unknown",
     publicationStatus: "published",
-    freshnessStatus: data.freshnessStatus === "stale" || data.freshnessStatus === "missing" ? data.freshnessStatus : "current",
+    freshnessStatus: isRecheckedSource(data.sourceId) && (data.freshnessStatus === "stale" || data.freshnessStatus === "missing") ? data.freshnessStatus : "current",
     // Manual events have operator verification instead of an invented source URL.
     sourceUrl: typeof data.sourceUrl === "string" ? data.sourceUrl : "",
     ...(typeof data.imageUrl === "string" && /^https?:\/\//i.test(data.imageUrl) ? { imageUrl: data.imageUrl } : {}),
@@ -100,7 +100,7 @@ function mapEvent(id: string, data: Record<string, unknown>): SearchableEvent | 
     driveMinutes: finiteNumber(data.driveMinutes),
     factEvidence: factEvidence(data.factEvidence),
   };
-  return isWithinVerificationAge(verified) ? mapped : null;
+  return isWithinVerificationAge({ sourceId: data.sourceId, lastVerifiedAt: verified }) ? mapped : null;
 }
 
 async function createDatabase() {

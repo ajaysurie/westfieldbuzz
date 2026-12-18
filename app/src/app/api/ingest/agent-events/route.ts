@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { EVENT_CATEGORIES } from "@/lib/events/types";
 import { getAdminDb } from "@/lib/server/firebase-admin";
 import { authorizeAgentIngest } from "@/lib/server/ingestion/agent-auth";
+import { AGENT_PUSHES, parseAgentSource, type AgentSource } from "@/lib/server/ingestion/agent-source";
 import { reconcileSource } from "@/lib/server/ingestion/firestore-repository";
 import {
   createFirebaseImageStore,
@@ -11,17 +12,13 @@ import {
 } from "@/lib/server/ingestion/instagram-images";
 import { checkLocation } from "@/lib/server/ingestion/location-guard";
 import { parseSourceDateTime } from "@/lib/server/ingestion/time";
-import type {
-  EventSourcePolicy,
-  SourceObservation,
-} from "@/lib/server/ingestion/types";
+import type { SourceObservation } from "@/lib/server/ingestion/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // Image copies are fetched inside the request; see IMAGE_BUDGET_MS.
 export const maxDuration = 60;
 
-const SOURCE_ID = "muse-agent-instagram";
 const TIMEZONE = "America/New_York";
 const MAX_EVENTS_PER_REQUEST = 100;
 const MAX_PAST_DAYS = 14;
@@ -33,23 +30,6 @@ const IMAGE_CONCURRENCY = 4;
 // a later push, so one slow CDN never blocks the calendar.
 const IMAGE_BUDGET_MS = 20_000;
 
-const AGENT_SOURCE: EventSourcePolicy = {
-  id: SOURCE_ID,
-  name: "Muse agent Instagram push",
-  type: "agent-push",
-  url: "https://www.instagram.com",
-  town: "Westfield",
-  timezone: TIMEZONE,
-  autoApprove: true,
-  missingGraceRuns: 3,
-  group: "nearby-venues",
-  allowedHosts: ["instagram.com"],
-  expectedContentTypes: [],
-  timeoutMs: 0,
-  maxResponseBytes: 0,
-  freshnessThresholdHours: 168,
-};
-
 interface DroppedEvent {
   index: number;
   title: string;
@@ -60,8 +40,10 @@ interface DroppedEvent {
 type ImageFailure = DroppedEvent;
 
 interface ValidEvent {
+  kind: AgentSource["kind"];
   observation: SourceObservation;
-  shortcode: string;
+  /** Instagram only: the post whose image the event shares. */
+  shortcode?: string;
   /** Muse's image_url, when it sent a usable string. */
   imageUrl?: string;
   /** Set when image_url was present but unusable; the event is still kept. */
@@ -75,22 +57,13 @@ function stringField(value: unknown, maxLength: number): string | null {
   return trimmed;
 }
 
-function instagramShortcode(postUrl: string): string | null {
-  const match = /^https:\/\/(www\.)?instagram\.com\/(p|reel|reels)\/([A-Za-z0-9_-]+)\/?/.exec(
-    postUrl
-  );
-  return match ? match[3] : null;
-}
-
 /**
  * Validate one pushed event. Returns either a pipeline-ready observation or a
  * human-readable drop reason. The endpoint never invents facts: anything
  * ambiguous or malformed is dropped and reported, never defaulted into the
  * calendar. An unusable image_url never drops an event.
  *
- * Fields: instagram_handle, post_url, title, date, endDate?, location, town,
- * category?, description?, and image_url? (a direct Instagram CDN link to the
- * post's image or reel cover, sent in the same push; omit when there is none).
+ * The payload is documented in docs/agent-ingest.md.
  */
 function validateEvent(
   raw: unknown,
@@ -104,15 +77,8 @@ function validateEvent(
   const title = rawTitle ?? "";
   const drop = (reason: string) => ({ drop: reason, title });
 
-  const handle = stringField(event.instagram_handle, 50);
-  if (!handle || !/^[a-z0-9._]+$/i.test(handle)) {
-    return drop("instagram_handle is missing or malformed");
-  }
-  const postUrl = stringField(event.post_url, 500);
-  const shortcode = postUrl ? instagramShortcode(postUrl) : null;
-  if (!postUrl || !shortcode) {
-    return drop("post_url is not an Instagram post/reel URL");
-  }
+  const source = parseAgentSource(event);
+  if ("drop" in source) return drop(source.drop);
   if (!rawTitle) return drop("title is missing or empty");
 
   const date = parseSourceDateTime(event.date, TIMEZONE);
@@ -157,7 +123,14 @@ function validateEvent(
     return drop(`out of area: ${verdict.place} is ${verdict.miles.toFixed(1)} mi away`);
   }
 
-  const dateKey = date.toISOString().slice(0, 10);
+  let status: SourceObservation["status"] = "scheduled";
+  if (source.kind === "web" && event.status !== undefined && event.status !== null && event.status !== "") {
+    if (event.status !== "scheduled" && event.status !== "cancelled" && event.status !== "postponed") {
+      return drop("status must be scheduled, cancelled, or postponed");
+    }
+    status = event.status;
+  }
+
   const observation: SourceObservation = {
     title,
     description,
@@ -166,20 +139,24 @@ function validateEvent(
     location,
     town,
     category: category as SourceObservation["category"],
-    status: "scheduled",
+    status,
     availability: "unknown",
-    sourceId: SOURCE_ID,
-    sourceEventId: `ig:${handle.toLowerCase()}:${shortcode}#${dateKey}`,
-    sourceUrl: postUrl,
+    sourceId: AGENT_PUSHES[source.kind].policy.id,
+    sourceEventId: source.eventKey(title, date),
+    sourceUrl: source.sourceUrl,
   };
+  const { kind } = source;
 
   if (event.image_url === undefined || event.image_url === null || event.image_url === "") {
-    return { observation, shortcode };
+    return { kind, observation };
+  }
+  if (source.kind === "web") {
+    return { kind, observation, imageProblem: "image_url is only supported for Instagram posts" };
   }
   const imageUrl = stringField(event.image_url, MAX_IMAGE_URL_LENGTH);
   return imageUrl
-    ? { observation, shortcode, imageUrl }
-    : { observation, shortcode, imageProblem: `image_url must be a link of at most ${MAX_IMAGE_URL_LENGTH} characters` };
+    ? { kind, observation, shortcode: source.shortcode, imageUrl }
+    : { kind, observation, imageProblem: `image_url must be a link of at most ${MAX_IMAGE_URL_LENGTH} characters` };
 }
 
 /**
@@ -255,16 +232,26 @@ export async function POST(request: Request) {
   const dropped: DroppedEvent[] = [];
   events.forEach((raw, index) => {
     const result = validateEvent(raw, now);
-    if ("observation" in result) {
-      valid.push({ ...result, index });
-    } else {
+    if (!("observation" in result)) {
       dropped.push({ index, title: result.title, reason: result.drop });
+      return;
     }
+    const twin = result.kind === "web"
+      && valid.find((event) => event.observation.sourceEventId === result.observation.sourceEventId);
+    if (twin) {
+      dropped.push({
+        index,
+        title: result.observation.title,
+        reason: `same event as index ${twin.index}. If they are different showings, give each its own external_id`,
+      });
+      return;
+    }
+    valid.push({ ...result, index });
   });
 
   const posts = new Map<string, string>();
   for (const event of valid) {
-    if (event.imageUrl && !posts.has(event.shortcode)) posts.set(event.shortcode, event.imageUrl);
+    if (event.shortcode && event.imageUrl && !posts.has(event.shortcode)) posts.set(event.shortcode, event.imageUrl);
   }
   const images = await storePostImages(posts, createFirebaseImageStore);
   const imageFailures: ImageFailure[] = [];
@@ -274,44 +261,59 @@ export async function POST(request: Request) {
     if (result.status === "stored") imagesStored += 1;
     if (result.status === "reused") imagesReused += 1;
   }
-  const observations = valid.map((event) => {
-    const image = event.imageUrl ? images.get(event.shortcode) : undefined;
+  const accepted = valid.map((event) => {
+    const image = event.shortcode ? images.get(event.shortcode) : undefined;
     const problem = event.imageProblem ?? (image?.status === "failed" ? image.reason : undefined);
     if (problem) imageFailures.push({ index: event.index, title: event.observation.title, reason: problem });
-    return image && image.status !== "failed"
-      ? { ...event.observation, imageUrl: image.url }
-      : event.observation;
+    return {
+      ...event,
+      observation: image && image.status !== "failed"
+        ? { ...event.observation, imageUrl: image.url }
+        : event.observation,
+    };
   });
 
-  const result = await reconcileSource({
-    db: getAdminDb(),
-    source: AGENT_SOURCE,
-    observations,
-    checkedAt: now,
-    from: new Date(now.getTime() - MAX_PAST_DAYS * 86_400_000),
-    to: new Date(now.getTime() + MAX_FUTURE_DAYS * 86_400_000),
-    // complete:true lets already-published agent events go missing/stale when
-    // they disappear from later pushes. An empty push never marks anything
-    // missing: reconcileSource guards that case internally.
-    complete: true,
-    write: true,
-  });
+  const totals = { created: 0, updated: 0, verified: 0, candidates: 0, safetyHeld: false };
+  const held: Array<{ index: number; title: string }> = [];
+  for (const kind of ["instagram", "web"] as const) {
+    const events = accepted.filter((event) => event.kind === kind);
+    // An empty push still reconciles as Instagram, which reports whether published events were held.
+    if (events.length === 0 && (kind === "web" || accepted.length > 0)) continue;
+    const { policy, complete } = AGENT_PUSHES[kind];
+    const result = await reconcileSource({
+      db: getAdminDb(),
+      source: policy,
+      observations: events.map((event) => event.observation),
+      checkedAt: now,
+      from: new Date(now.getTime() - MAX_PAST_DAYS * 86_400_000),
+      to: new Date(now.getTime() + MAX_FUTURE_DAYS * 86_400_000),
+      complete,
+      write: true,
+    });
+    totals.created += result.created;
+    totals.updated += result.updated;
+    totals.verified += result.verified;
+    totals.candidates += result.candidates;
+    totals.safetyHeld ||= result.safetyHeld;
+    const listed = new Set(result.actions.flatMap((action) =>
+      action.type === "create" || action.type === "update" || action.type === "verify"
+        ? [action.observation.sourceEventId]
+        : []));
+    for (const { index, observation } of events) {
+      if (!listed.has(observation.sourceEventId)) held.push({ index, title: observation.title });
+    }
+  }
 
-  const counts = result as {
-    created?: number; updated?: number; verified?: number;
-    candidates?: number; safetyHeld?: boolean;
-  };
   return NextResponse.json({
     ok: true,
-    source: SOURCE_ID,
+    source: accepted.length > 0 && accepted.every((event) => event.kind === "web")
+      ? AGENT_PUSHES.web.policy.id
+      : AGENT_PUSHES.instagram.policy.id,
     received: events.length,
-    accepted: observations.length,
+    accepted: accepted.length,
     dropped,
-    created: counts.created ?? 0,
-    updated: counts.updated ?? 0,
-    verified: counts.verified ?? 0,
-    candidates: counts.candidates ?? 0,
-    safetyHeld: counts.safetyHeld ?? false,
+    ...totals,
+    held,
     images: { stored: imagesStored, reused: imagesReused, failed: imageFailures },
   });
 }

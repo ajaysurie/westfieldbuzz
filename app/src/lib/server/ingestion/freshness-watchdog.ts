@@ -1,5 +1,5 @@
 import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
-import { MAX_PUBLIC_VERIFICATION_AGE_HOURS } from "../../events/freshness";
+import { isRecheckedSource, MAX_PUBLIC_VERIFICATION_AGE_HOURS } from "../../events/freshness";
 
 export interface FreshnessWatchdogSummary {
   status: "success" | "partial";
@@ -46,6 +46,7 @@ export async function runFreshnessWatchdog(input: { db: Firestore; now?: Date })
       .limit(250)
       .get();
     for (const event of events.docs) {
+      if (!isRecheckedSource(event.data().sourceId)) continue;
       await event.ref.set({
         freshnessStatus: "stale",
         staleAt: FieldValue.serverTimestamp(),
