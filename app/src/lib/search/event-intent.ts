@@ -341,7 +341,8 @@ export function fallbackParseIntent(input: {
   priorIntent?: SearchIntent | null;
   now?: Date;
 }): SearchIntent {
-  const query = sanitizeSearchQuery(input.query);
+  // "Show me trivia" is not a request for a show.
+  const query = sanitizeSearchQuery(input.query).replace(/\bshow (?:me|us)\b/gi, " ");
   const lower = query.toLowerCase();
   const now = input.now ?? new Date();
   const intent = structuredClone(input.priorIntent ?? emptySearchIntent());

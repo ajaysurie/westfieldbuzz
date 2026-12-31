@@ -312,19 +312,17 @@ export async function handleEventSearch(
       })
     : null;
   // Without the model there is no judge of fit, so say so and keep only events
-  // on the subject: the category when one was recognized, else a keyword.
+  // on the subject. A keyword in the title always counts; one in the description
+  // counts only when no category was recognized to say what the request is about.
   if (needsJudgment && !modelMatch) fallbackUsed = true;
   const onSubject = ({ event, contributions }: RankedEvent) => {
+    if (contributions.includes("keyword-title")) return true;
     if (intent.categories.length) {
       return intent.categories.some(
         (category) => category === event.category || mentionsCategory(category, `${event.title} ${event.description}`)
       );
     }
-    return (
-      !intent.keywords.length ||
-      contributions.includes("keyword-title") ||
-      contributions.includes("keyword-description")
-    );
+    return !intent.keywords.length || contributions.includes("keyword-description");
   };
 
   const rankedItems = modelMatch

@@ -295,6 +295,22 @@ describe("POST /api/event-search", () => {
     expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["concert"]);
   });
 
+  it.each(["Show me trivia", "trivia and a movie"])("finds a title match without the model for %s", async (query) => {
+    const response = await handleEventSearch(request({ query }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "trivia", title: "Trivia Night", date: "2026-08-21T23:00:00.000Z" }),
+          eventFixture({ id: "chess", title: "Chess Lessons", date: "2026-08-21T23:00:00.000Z" }),
+        ];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["trivia"]);
+  });
+
   it("lets a follow-up clear a saved preference", async () => {
     const preferences = { towns: ["Westfield"], driveMinutes: null, childAges: [], interests: [], indoorPreference: "either", budgetMax: null, personalizeFriday: false };
     const search = (body: Record<string, unknown>) => handleEventSearch(request({ ...body, preferences }), {
