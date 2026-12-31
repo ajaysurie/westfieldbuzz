@@ -19,6 +19,7 @@ import {
   parseMyLibraryRssPayload,
   parseSquarespacePayload,
   parseTribePayload,
+  stripHtml,
 } from "../adapters";
 import { sourceById } from "../source-registry";
 
@@ -65,6 +66,17 @@ function source(id: string) {
   return value;
 }
 
+/** A feed whose UIDs identify its events, as iCal intends. */
+const UID_ICAL = { ...source("westfield-schools-ical"), useStableContentId: undefined };
+
+function calendar(...events: string[][]): string {
+  return [
+    "BEGIN:VCALENDAR", "VERSION:2.0",
+    ...events.flatMap((lines) => ["BEGIN:VEVENT", ...lines, "END:VEVENT"]),
+    "END:VCALENDAR",
+  ].join("\r\n");
+}
+
 describe("approved source adapters", () => {
   it("replaces calendar URLs in venue fields with the official source name", () => {
     expect(humanVenue(
@@ -76,7 +88,7 @@ describe("approved source adapters", () => {
 
   it("parses the school iCal fixture with local time and attribution", () => {
     const parsed = parseICalPayload(
-      source("westfield-schools-ical"),
+      UID_ICAL,
       fixture("ical/success.ics"),
       window
     );
@@ -93,7 +105,7 @@ describe("approved source adapters", () => {
 
   it("keeps a moved recurring override on its original slot and uses override facts", () => {
     const parsed = parseICalPayload(
-      source("westfield-schools-ical"),
+      UID_ICAL,
       [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -289,6 +301,99 @@ describe("approved source adapters", () => {
   });
 });
 
+describe("stripHtml", () => {
+  it("drops script, style, noscript, svg, and comment bodies but keeps page text", () => {
+    const html = `<head><STYLE type="text/css">.a > .b { color: red }</STYLE>
+      <script>if (a < b) { document.write("<p>fake</p>"); }</script ></head>
+      <!-- <p>old show</p> --><noscript><img src="x"></noscript>
+      <h1>Winter Concert</h1><svg viewBox="0 0 1 1"><title>icon</title></svg><p>January 9, 7&nbsp;PM</p>`;
+    expect(stripHtml(html)).toBe("Winter Concert January 9, 7 PM");
+  });
+
+  it("is not confused by comment markers in scripts or scripts in comments", () => {
+    expect(stripHtml("<script>var a = '<!--';</script>Show one <!-- note -->Show two")).toBe("Show one Show two");
+    expect(stripHtml("<!-- <script> -->Show one <script>x()</script>Show two")).toBe("Show one Show two");
+  });
+
+  it("gives the extractor the page text of a script-heavy site", async () => {
+    generateJson.mockReset().mockResolvedValueOnce({ events: [] });
+    await fetchSourceEvents({
+      source: source("nj-festival-orchestra-llm"),
+      window,
+      fetchImpl: async () => new Response(
+        `<html><script>${"var x = 1;".repeat(10_000)}</script><p>New Year Gala, January 2</p></html>`,
+        { status: 200, headers: { "content-type": "text/html" } }
+      ),
+    });
+    expect(generateJson.mock.calls[0][0].prompt).toContain("New Year Gala, January 2");
+    expect(generateJson.mock.calls[0][0].prompt).not.toContain("var x");
+  });
+});
+
+describe("iCal identity and links", () => {
+  const concert = (uid: string) => [
+    `UID:${uid}`, "DTSTART:20260912T230000Z", "DTEND:20260913T000000Z",
+    "SUMMARY:District  Band Night", "LOCATION:WHS Auditorium",
+  ];
+
+  it("keeps one ID for an event whose feed changes its UID on every request", () => {
+    const [first, second] = ["e29bbec2-56b4-43c5-8035-f46d1b698854", "ab24d0dd-0630-44ab-b35c-c49bb8c4432d"]
+      .map((uid) => parseICalPayload(source("westfield-schools-ical"), calendar(concert(uid)), window).events[0]);
+    expect(first.sourceEventId).toBe("content:2026-09-12T23:00:00.000Z:district band night:whs auditorium");
+    expect(second.sourceEventId).toBe(first.sourceEventId);
+    expect(parseICalPayload(UID_ICAL, calendar(concert("uid-1")), window).events[0].sourceEventId).toBe("uid-1");
+  });
+
+  it("dates an all-day event in the source's time zone wherever the crawler runs", () => {
+    const feed = calendar(["UID:a", "DTSTART;VALUE=DATE:20260912", "DTEND;VALUE=DATE:20260913", "SUMMARY:Fall Fair"]);
+    const zone = process.env.TZ;
+    try {
+      for (const host of ["UTC", "America/New_York", "Asia/Tokyo"]) {
+        process.env.TZ = host;
+        expect(new Date("2026-09-12T12:00:00Z").getHours(), host).toBe({ UTC: 12, "America/New_York": 8, "Asia/Tokyo": 21 }[host]);
+        expect(parseICalPayload(source("westfield-schools-ical"), feed, window).events[0], host).toMatchObject({
+          date: new Date("2026-09-12T04:00:00.000Z"),
+          endDate: new Date("2026-09-13T04:00:00.000Z"),
+          sourceEventId: "content:2026-09-12T04:00:00.000Z:fall fair:westfield public schools",
+        });
+      }
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it("links a CivicPlus event to its own page, not the feed address", () => {
+    const event = (description: string, url?: string) => parseICalPayload(
+      source("cranford-community-ical"),
+      calendar([
+        "UID:525", "DTSTART:20260912T140000Z", "SUMMARY:Day of Service", `DESCRIPTION:${description}`,
+        ...(url ? [`URL:${url}`] : []),
+      ]),
+      window
+    ).events[0].sourceUrl;
+    const feed = "/common/modules/iCalendar/iCalendar.aspx?feed=calendar&catID=27";
+    const page = "https://www.cranfordnj.org/calendar.aspx?EID=525";
+    expect(event(` ${page}`, feed)).toBe(page);
+    expect(event(` ${page}`)).toBe(page);
+    expect(event("No link here", feed)).toBe("https://www.cranfordnj.org/calendar.aspx");
+    expect(event(` ${page}`, "/calendar.aspx?EID=9")).toBe("https://www.cranfordnj.org/calendar.aspx?EID=9");
+    expect(event(` ${page}`, "https://example.com/event")).toBe("https://example.com/event");
+  });
+
+  it("skips virtual and residents-only programs in library feeds only", () => {
+    const feed = calendar(
+      ["UID:1", "DTSTART:20260912T140000Z", "SUMMARY:Virtual Author Talk", "LOCATION:US"],
+      ["UID:2", "DTSTART:20260912T150000Z", "SUMMARY:Chess Group",
+        "DESCRIPTION:Registration is limited to Chatham Borough and Chatham Township residents only."],
+      ["UID:3", "DTSTART:20260912T160000Z", "SUMMARY:Library Chef", "DESCRIPTION:FREE with your library card."],
+    );
+    const titles = (id: string) => parseICalPayload(source(id), feed, window).events.map((event) => event.title);
+    expect(titles("chatham-library-ical")).toEqual(["Library Chef"]);
+    expect(titles("fsp-ymca-ical")).toHaveLength(3);
+  });
+});
+
 describe("jsonld-index adapter", () => {
   const policy = () => source("sopac-jsonld-index");
 
@@ -436,6 +541,74 @@ describe("jsonld-index adapter", () => {
     expect(result.warnings.some((w) => w.includes("truncated"))).toBe(true);
     expect(fetched).toHaveLength(2);
   }, 15_000);
+
+  function manyPages(count: number) {
+    const paths = Array.from({ length: count }, (_, index) => `/events/show-${index}/`);
+    return {
+      index: `<html>${paths.map((path) => `<a href="${path}">x</a>`).join("")}</html>`,
+      html: (body: string) => new Response(body, { status: 200, headers: { "content-type": "text/html" } }),
+    };
+  }
+
+  it("crawls detail pages up to four at a time", async () => {
+    const { index, html } = manyPages(10);
+    let active = 0;
+    let peak = 0;
+    const result = await fetchSourceEvents({
+      source: policy(),
+      window,
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/events/")) return html(index);
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        active -= 1;
+        return html(detailPage(`Show ${String(url).match(/\d+/)![0]}`, "2026-09-20T19:30:00-04:00"));
+      }) as typeof fetch,
+    });
+    expect(peak).toBe(4);
+    expect(result.complete).toBe(true);
+    expect(result.events.map((event) => event.title)).toEqual(Array.from({ length: 10 }, (_, i) => `Show ${i}`));
+  });
+
+  it("stops the crawl with time left to save the events it found", async () => {
+    const { index, html } = manyPages(10);
+    let details = 0;
+    const result = await fetchSourceEvents({
+      source: policy(),
+      window,
+      // Inside the reserve from the start, so only the first page is read.
+      deadlineAt: new Date(Date.now() + 10_000),
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/events/")) return html(index);
+        details += 1;
+        return html(detailPage("Show", "2026-09-20T19:30:00-04:00"));
+      }) as typeof fetch,
+    });
+    expect(details).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.warnings.join(" ")).toContain("truncated at 1/10 pages");
+  });
+
+  it("gives up once a whole batch fails instead of timing out on every page", async () => {
+    const { index, html } = manyPages(20);
+    const details = new Set<string>();
+    const result = await fetchSourceEvents({
+      source: policy(),
+      window,
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/events/")) return html(index);
+        details.add(String(url));
+        if (details.size > 1) throw new TypeError("fetch failed");
+        return html(detailPage("Show", "2026-09-20T19:30:00-04:00"));
+      }) as typeof fetch,
+    });
+    expect(details.size).toBe(5);
+    expect(result.events).toHaveLength(1);
+    // Incomplete, so events on the unread pages are not marked missing.
+    expect(result.complete).toBe(false);
+    expect(result.warnings.join(" ")).toContain("the host stopped answering");
+  });
 
   it("keeps every night of a multi-date run that reuses one event URL", () => {
     const html = `<script type="application/ld+json">${JSON.stringify({
@@ -748,6 +921,74 @@ describe("libcal adapter", () => {
     expect(parsed.events).toHaveLength(4);
     expect(parsed.events.map((event) => event.imageUrl)).toEqual([undefined, undefined, undefined, undefined]);
   });
+
+  /** Serves `pages` in order and records the query of each request. */
+  function pagedFetch(pages: unknown[][]) {
+    const queries: URLSearchParams[] = [];
+    const impl = (async (url: string | URL | Request) => {
+      const query = new URL(String(url)).searchParams;
+      queries.push(query);
+      return new Response(JSON.stringify({ results: pages[Number(query.get("page")) - 1] ?? [] }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    return { impl, queries };
+  }
+  const fullPage = (firstId: number, startdt: string) =>
+    Array.from({ length: 50 }, (_, index) => ({ ...libCalEvent(firstId + index), startdt, enddt: startdt }));
+
+  it("asks for all upcoming events and reads every page", async () => {
+    const { impl, queries } = pagedFetch([fullPage(1, "2026-09-12 10:00:00"), [libCalEvent(51)]]);
+    const result = await fetchSourceEvents({ source: source("wml-libcal"), window, fetchImpl: impl });
+    expect(result.events).toHaveLength(51);
+    expect(result.complete).toBe(true);
+    expect(queries.map((query) => [query.get("date"), query.get("page")])).toEqual([
+      ["0000-00-00", "1"], ["0000-00-00", "2"],
+    ]);
+  });
+
+  it("stops paging once results pass the end of the window", async () => {
+    const { impl, queries } = pagedFetch([
+      [...fullPage(1, "2026-09-12 10:00:00").slice(1), ...fullPage(90, "2026-11-20 10:00:00").slice(0, 1)],
+      fullPage(100, "2026-11-21 10:00:00"),
+    ]);
+    const result = await fetchSourceEvents({ source: source("wml-libcal"), window, fetchImpl: impl });
+    expect(result.events).toHaveLength(49);
+    expect(queries).toHaveLength(1);
+  });
+
+  it("collapses a run of slots that straddles a page break", async () => {
+    const slot = (id: number, from: string, to: string) => ({
+      ...libCalEvent(id), title: "Paw Buddies", startdt: `2026-09-13 ${from}:00`, enddt: `2026-09-13 ${to}:00`,
+    });
+    const { impl } = pagedFetch([
+      [...fullPage(1, "2026-09-12 10:00:00").slice(1), slot(60, "18:00", "18:15")],
+      [slot(61, "18:15", "18:30")],
+    ]);
+    const result = await fetchSourceEvents({ source: source("wml-libcal"), window, fetchImpl: impl });
+    const paws = result.events.filter((event) => event.title === "Paw Buddies");
+    expect(paws).toHaveLength(1);
+    expect(paws[0]).toMatchObject({ sourceEventId: "60", endDate: new Date("2026-09-13T22:30:00.000Z") });
+  });
+
+  it("skips online programs, closings, room rentals, and residents-only programs", () => {
+    const titles = (id: string, ...results: unknown[]) =>
+      parseLibCalPayload(source(id), { results }, window).events.map((event) => event.title);
+    const event = (title: string, extra: object = {}) => ({ ...libCalEvent(1), title, ...extra });
+    expect(titles("summit-libcal",
+      event("AI Talk", { online_event: true, location: "" }),
+      event("Trivia Night (virtual)", { location: "" }),
+      event("Strength Training", { location: "Online program" }),
+      event("Presidents' Day", { categories_arr: [{ name: "Holiday Closing" }] }),
+      event("Book Club of Realtors", { audiences: [{ name: "Non-Library" }] }),
+      event("Pottery", { description: "<p>Open to Summit residents only.</p>" }),
+      // LibCal flags hybrid talks as online even when they meet in a room.
+      event("Do Animals Have Rights?", { online_event: true, location: "Liss Meeting Room" }),
+      event("Chess Club"),
+    )).toEqual(["Do Animals Have Rights?", "Chess Club"]);
+    expect(titles("wml-libcal", event("Makerspace", { description: "Limited to Westfield residents." })))
+      .toEqual(["Makerspace"]);
+  });
 });
 
 describe("mylibrary-rss adapter", () => {
@@ -793,6 +1034,41 @@ describe("mylibrary-rss adapter", () => {
       sourceEventId: "mylibrary:462001",
       imageUrl: undefined,
     });
+  });
+
+  function rssFeed(...items: Array<{ id: number; title: string; when: string; about?: string }>): string {
+    return `<rss version="2.0"><channel>${items.map(({ id, title, when, about = "" }) => `<item>
+      <title>${title}</title><link>https://scotlib.events.mylibrary.digital/event?id=${id}</link>
+      <description>&lt;p&gt;&lt;strong&gt;Date/Time:&lt;/strong&gt; ${when}&lt;/p&gt;&lt;p&gt;${about}&lt;/p&gt;</description>
+    </item>`).join("")}</channel></rss>`;
+  }
+
+  it("turns four back-to-back Paw Buddies slots into one event", () => {
+    // The wording gives residents a head start; neighbors can still attend.
+    const about = "Registration opens Jan. 4 to children who are residents of Scotch Plains only. "
+      + "Cardholders from other neighboring communities can sign up as a guest starting Friday.";
+    const parsed = parseMyLibraryRssPayload(source("scotch-plains-library-rss"), rssFeed(
+      { id: 1, title: "Paw Buddies (Grades K-5)", when: "Mon, 14 Sep 2026, 6:00pm - 6:15pm", about },
+      { id: 2, title: "Paw Buddies (Grades K-5)", when: "Mon, 14 Sep 2026, 6:15pm - 6:30pm", about },
+      { id: 3, title: "Paw Buddies (Grades K-5)", when: "Mon, 14 Sep 2026, 6:30pm - 6:45pm", about },
+      { id: 4, title: "Paw Buddies (Grades K-5)", when: "Mon, 14 Sep 2026, 6:45pm - 7:00pm", about },
+    ), window);
+    expect(parsed.events).toHaveLength(1);
+    expect(parsed.events[0]).toMatchObject({
+      sourceEventId: "mylibrary:1",
+      date: new Date("2026-09-14T22:00:00.000Z"),
+      endDate: new Date("2026-09-14T23:00:00.000Z"),
+    });
+  });
+
+  it("skips virtual and residents-only programs", () => {
+    const parsed = parseMyLibraryRssPayload(source("scotch-plains-library-rss"), rssFeed(
+      { id: 1, title: "Webinar: Tax Planning", when: "Mon, 14 Sep 2026, 6:00pm - 7:00pm" },
+      { id: 2, title: "Art Lab", when: "Mon, 14 Sep 2026, 6:00pm - 7:00pm", about: "Scotch Plains cardholders only." },
+      { id: 3, title: "Film Night", when: "Mon, 14 Sep 2026, 6:00pm - 7:00pm" },
+    ), window);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.events.map((event) => event.title)).toEqual(["Film Night"]);
   });
 
   it("fails layout validation on non-RSS payloads", () => {

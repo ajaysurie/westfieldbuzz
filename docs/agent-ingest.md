@@ -69,7 +69,7 @@ To cancel an email or website event, push it again with the same source and titl
 ## Read the response
 
 - `dropped`: events that were not accepted, each with a `reason`. Fix them and push again.
-- `held`: events that match one already listed, or conflict with one. They are saved in the `eventCandidates` collection, which no admin page shows yet. **Do not push a held event again.** A second push also takes the matching listing off the site, and it stays off until an operator fixes it.
+- `held`: events that match one already listed, or conflict with one. They are saved in the `eventCandidates` collection, which no admin page shows yet. **Do not push a held event again.** If the listing it matches came from another source, that listing stays up. If it came from an earlier push of the same kind, a second push takes it off the site until an operator fixes it.
 - `created`, `updated`, `verified`: what was saved. `verified` means nothing changed.
 
-Events added by hand at `/admin/events` are not matched. Do not push an event that was already added there, or it will be listed twice.
+An event matches one from another source when both have the same page link and day, or the same title, day, and town or venue. This includes events added by hand at `/admin/events`. An event worded differently, with a different link, is not matched and will be listed twice.

@@ -15,6 +15,7 @@ import {
   sourceById,
   sourcesForGroup,
 } from "./event-sources";
+import { DEFAULT_HORIZON_DAYS } from "../src/lib/server/ingestion/community-config";
 import {
   makeIngestionWindow,
   runIngestion,
@@ -54,7 +55,7 @@ function selectedSources() {
 async function main() {
   const now = new Date();
   const end = new Date(now);
-  end.setDate(end.getDate() + 30);
+  end.setDate(end.getDate() + DEFAULT_HORIZON_DAYS);
   const fromLocalDate = argument("--from") ?? localDate(now);
   const toLocalDate = argument("--to") ?? localDate(end);
   const write = args.includes("--write");

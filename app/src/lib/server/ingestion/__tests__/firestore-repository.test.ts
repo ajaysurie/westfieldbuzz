@@ -158,3 +158,147 @@ describe("Firestore identity claims", () => {
     expect(db.documentsIn("eventCandidates")[0]?.[1]).toMatchObject({ reason: "fingerprint-registry-inconsistency" });
   });
 });
+
+describe("the same event from another source", () => {
+  const show = observation({
+    title: "The Nutcracker", date: new Date("2026-08-22T23:00:00.000Z"), location: "Hamilton Stage", town: "Rahway",
+    sourceId: "ucpac", sourceEventId: "9", sourceUrl: "https://ucpac.org/event/nutcracker/",
+  });
+  const found = (overrides: Partial<SourceObservation> = {}) => observation({
+    ...show, location: "Hamilton Stage, 360 Hamilton St., Rahway, NJ", town: "Westfield",
+    date: new Date("2026-08-22T23:30:00.000Z"),
+    sourceId: "search", sourceEventId: "https://patch.example/n", sourceUrl: "https://patch.example/n", ...overrides,
+  });
+  const search: EventSourcePolicy = { ...source("search"), type: "llm-search" };
+  const seeded = (extra: object = {}) => {
+    const db = new FakeFirestore();
+    db.seed("events/listed", { ...show, publicationStatus: "published", freshnessStatus: "current", lastVerifiedAt: checkedAt, ...extra });
+    return db;
+  };
+
+  it.each([
+    ["title, day, and a venue inside the other's address", found()],
+    ["title, day, and town", found({ title: "The Nutcracker!", location: "UCPAC", town: "Rahway" })],
+    ["event page and day", found({ title: "Nutcracker 2026", location: "Main St", sourceUrl: "http://www.ucpac.org/event/nutcracker?utm_source=p" })],
+  ])("is held on matching %s", async (_rule, event) => {
+    const db = seeded();
+    expect(await reconcile(db, search, event)).toMatchObject({ created: 0, candidates: 1 });
+    expect(db.documentsIn("events")).toHaveLength(1);
+    expect(db.documentsIn("eventCandidates")[0][1]).toMatchObject({
+      reason: "possible-cross-source-duplicate", matchingEventIds: ["listed"], matchingSourceIds: ["ucpac"],
+    });
+  });
+
+  it.each([
+    ["another day", found({ date: new Date("2026-08-23T23:00:00.000Z") })],
+    ["another place", found({ location: "Westfield High School", town: "Westfield" })],
+    ["another title at the same venue", found({ title: "Swan Lake" })],
+    ["another title from a shared calendar page", found({ title: "Swan Lake", sourceUrl: "https://ucpac.org/events/" })],
+  ])("is published when it is on %s", async (_difference, event) => {
+    const db = seeded({ sourceUrl: "https://ucpac.org/events/" });
+    expect(await reconcile(db, search, event)).toMatchObject({ created: 1, candidates: 0 });
+  });
+
+  it("never takes the listed event off the site, however often it is reported", async () => {
+    const db = seeded();
+    const identical = { ...found(), ...show, sourceId: "search", sourceEventId: "x" };
+    db.seed("events/listed", { ...db.read("events/listed"), identityFingerprint: eventIdentityFingerprint(show).hash });
+    for (let run = 0; run < 3; run += 1) {
+      await reconcile(db, search, found());
+      await reconcile(db, search, identical);
+    }
+    expect(db.read("events/listed")).toMatchObject({ publicationStatus: "published", freshnessStatus: "current" });
+  });
+
+  it("does not take another event off the site when an update collides with it", async () => {
+    const db = new FakeFirestore();
+    const mine = observation({ title: "Old title" });
+    const theirs = observation({ title: "New title", sourceId: "source-b" });
+    const claimed = eventIdentityFingerprint(theirs).hash;
+    db.seed("events/mine", { ...mine, publicationStatus: "published" });
+    db.seed("events/theirs", { ...theirs, publicationStatus: "published", identityFingerprint: claimed });
+    db.seed(`eventFingerprintRegistry/${claimed}`, { eventId: "theirs", sourceId: "source-b" });
+    for (let run = 0; run < 3; run += 1) await reconcile(db, source("source-a"), observation({ title: "New title" }));
+    expect(db.read("events/theirs")).toMatchObject({ publicationStatus: "published" });
+  });
+
+  it("replaces a listing its own source stopped confirming, and ignores hidden ones", async () => {
+    for (const hidden of [
+      { freshnessStatus: "stale" },
+      { lastVerifiedAt: new Date(checkedAt.getTime() - 48 * 3_600_000) },
+      { publicationStatus: "suppressed" },
+    ]) expect(await reconcile(seeded(hidden), search, found()), JSON.stringify(hidden)).toMatchObject({ created: 1 });
+  });
+
+  it("keeps two showings from one structured feed", async () => {
+    const db = seeded();
+    const evening = observation({ ...show, sourceEventId: "10", date: new Date("2026-08-23T02:00:00.000Z") });
+    const result = await reconcileSource({ db: db as unknown as Firestore, source: source("ucpac"), observations: [show, evening],
+      checkedAt, from: new Date("2026-08-01"), to: new Date("2026-08-31"), complete: true, write: true });
+    expect(result).toMatchObject({ created: 1, verified: 1, candidates: 0 });
+  });
+
+  it("refreshes a model's own event when it cites a new page the next day", async () => {
+    const db = new FakeFirestore();
+    await reconcile(db, search, found());
+    const result = await reconcile(db, search, found({ sourceEventId: "https://b.example/n", sourceUrl: "https://b.example/n" }));
+    expect(result).toMatchObject({ created: 0, updated: 1, missing: 0, candidates: 0 });
+    expect(db.documentsIn("events")).toHaveLength(1);
+    expect(db.documentsIn("events")[0][1]).toMatchObject({ sourceEventId: "https://patch.example/n", sourceUrl: "https://b.example/n" });
+  });
+
+  it("predicts the hold in a dry run without writing", async () => {
+    const db = seeded();
+    const result = await reconcileSource({ db: db as unknown as Firestore, source: search, observations: [found()], checkedAt,
+      from: new Date("2026-08-01"), to: new Date("2026-08-31"), complete: true, write: false });
+    expect(result).toMatchObject({ created: 0, candidates: 1 });
+    expect(db.documentsIn("eventCandidates")).toHaveLength(0);
+  });
+});
+
+describe("counts when the deadline cuts a run short", () => {
+  const events = (count: number) => Array.from({ length: count }, (_, index) =>
+    observation({ title: `Program ${index}`, sourceEventId: String(index) }));
+  const run = (db: FakeFirestore, observations: SourceObservation[], deadlineAt: Date) => reconcileSource({
+    db: db as unknown as Firestore, source: source("source-a"), observations, checkedAt,
+    from: new Date("2026-08-01"), to: new Date("2026-08-31"), complete: true, write: true, deadlineAt,
+  });
+
+  it("reports nothing created when the deadline passed before the first write", async () => {
+    const db = new FakeFirestore();
+    const result = await run(db, events(30), new Date(Date.now() - 1));
+    expect(result).toMatchObject({ created: 0, updated: 0, verified: 0, missing: 0, stale: 0, incomplete: true, actions: [] });
+    expect(db.documentsIn("events")).toHaveLength(0);
+  });
+
+  it("reports exactly the events saved before the deadline", async () => {
+    const db = new FakeFirestore();
+    const transact = db.runTransaction.bind(db);
+    db.runTransaction = (async (fn) => {
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return transact(fn);
+    }) as typeof db.runTransaction;
+    const result = await run(db, events(30), new Date(Date.now() + 100));
+    expect(result.created).toBeGreaterThan(0);
+    expect(result.created).toBeLessThan(30);
+    expect(result.created).toBe(db.documentsIn("events").length);
+    expect(result.actions).toHaveLength(result.created);
+    expect(result).toMatchObject({ incomplete: true, safetyHeld: true });
+  });
+
+  it("confirms listed events before adding new ones", async () => {
+    const db = new FakeFirestore();
+    const listed = events(12);
+    listed.forEach((event, index) => db.seed(`events/e${index}`, { ...event, publicationStatus: "published" }));
+    const added = observation({ title: "New", sourceEventId: "new" });
+    const order: string[] = [];
+    const write = db.write.bind(db);
+    db.write = (path, value, merge) => {
+      if (path.startsWith("events/")) order.push(String(value.title));
+      write(path, value, merge);
+    };
+    const result = await run(db, [added, ...listed], new Date(Date.now() + 60_000));
+    expect(result).toMatchObject({ created: 1, verified: 12 });
+    expect(order.at(-1)).toBe("New");
+  });
+});

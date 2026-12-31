@@ -39,6 +39,28 @@ describe("default junk filter", () => {
       "Veterans Day",
       "Indigenous People's Day",
       "First Day for Students",
+      // Library closings, online-only programs, and services
+      "Closed for Presidents' Day",
+      "CLOSE EARLY @ 12:45 - NEW YEAR'S EVE",
+      "Library closes early",
+      "Library closing at 1 PM",
+      "VIRTUAL AUTHOR: Jeff Kinney",
+      "Zoom class: Strength Training for Seniors",
+      "Friends Fireside Book Club (Virtual)",
+      "MFPL Board of Trustees Meeting",
+      "Teen Advisory Board Meeting (Grades 6-12)",
+      "Friends of the Library Meeting",
+      "Friends of the Library Membership Meeting",
+      "One-on-One Tech Appointments",
+      "Drop-In Tech Help",
+      "Device Advice",
+      "Notary Services",
+      "AARP Tax Assistance",
+      "Blood Pressure Clinic",
+      "Homework Help",
+      "Beginner ESL classes",
+      "English Conversation Class: Beginner Level",
+      "Citizenship Class",
     ]) {
       expect(isJunk(title), title).toBe(true);
     }
@@ -65,6 +87,10 @@ describe("default junk filter", () => {
       "Historic District Walking Tour",
       "September 11 Remembrance Ceremony",
       "Tree Lighting",
+      "Closed-Caption Movie Matinee",
+      "Virtual Reality Night",
+      "Virtual Author Talk Watch Party with Jeff Kinney",
+      "Friends of the Library Book Sale",
     ]) {
       expect(isJunk(title), title).toBe(false);
     }

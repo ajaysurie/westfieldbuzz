@@ -13,7 +13,8 @@
     "verify:pr": "npm run verify && npm run build",
     "ingest-events": "tsx scripts/ingest-events.ts",
     "backfill-event-identities": "tsx scripts/backfill-event-identities.ts",
-    "normalize-legacy-events": "tsx scripts/normalize-legacy-events.ts"
+    "normalize-legacy-events": "tsx scripts/normalize-legacy-events.ts",
+    "cleanup-prod-data": "tsx scripts/cleanup-prod-data.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.133",
