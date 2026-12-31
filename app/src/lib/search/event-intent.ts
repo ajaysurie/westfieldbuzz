@@ -308,6 +308,10 @@ const STOP_WORDS = new Set([
   "do", "event", "events", "find", "for", "from", "i", "in", "is", "it", "me",
   "my", "near", "of", "on", "or", "please", "something", "that", "the", "this",
   "to", "under", "want", "with", "within", "year", "years", "old",
+  // Asking what is on, or when, names no subject.
+  "activities", "anything", "around", "fun", "going", "happening", "here", "ideas",
+  "local", "nearby", "next", "stuff", "things", "today", "tomorrow", "week",
+  "weekend", "what", "what's", "whats",
   // These are represented structurally above, never as literal event text.
   "indoor", "indoors", "outdoor", "outdoors", "inside", "outside", "morning",
   "afternoon", "evening", "tonight", "free", "registration", "required",
@@ -362,7 +366,7 @@ export function fallbackParseIntent(input: {
     const date = addLocalDays(localDateString(now), 1);
     intent.dateWindow = { startDate: date, endDate: date };
   } else if (/\bweekend\b/.test(lower)) {
-    const window = weekendWindow(now);
+    const window = weekendWindow(now, /\bnext weekend\b/.test(lower) ? 1 : 0);
     const today = localDateString(now);
     intent.dateWindow = {
       startDate: today > window.startKey ? today : window.startKey,

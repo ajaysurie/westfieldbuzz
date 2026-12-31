@@ -18,9 +18,9 @@ const EASTERN_OFFSET = new Intl.DateTimeFormat("en-US", {
 /** The instant Eastern midnight began on the Eastern day containing `date`. */
 export function easternMidnight(date: Date): Date {
   const key = EASTERN_DATE.format(date);
-  // The offset at noon matches midnight on every day but the two daylight
-  // saving switch days, where it is off by an hour.
-  const offset = EASTERN_OFFSET.formatToParts(new Date(`${key}T12:00:00Z`))
+  // 05:00 UTC is midnight or 1 AM Eastern, always before the 2 AM switch, so
+  // this is the offset at midnight even on the two daylight saving days.
+  const offset = EASTERN_OFFSET.formatToParts(new Date(`${key}T05:00:00Z`))
     .find((part) => part.type === "timeZoneName")?.value ?? "GMT-5";
   const hours = Number(offset.replace("GMT", "")) || -5;
   const sign = hours < 0 ? "-" : "+";

@@ -30,9 +30,8 @@ import {
 import { createFirestoreEventRepository } from "@/lib/server/event-query/firestore-event-repository";
 import { applyPreferenceDefaults } from "@/lib/preference-defaults";
 import { validatePreferences } from "@/lib/server/account/preferences";
-import { composeNarrative } from "@/lib/server/search-narrative";
 import type { GenerateJson } from "@/lib/server/ai";
-import { collapseSeries, matchEventsWithModel } from "@/lib/server/search-matcher";
+import { collapseSeries, describeIntent, matchEventsWithModel } from "@/lib/server/search-matcher";
 import {
   allowEventSearchIngress,
   consumeEventSearchQuota,
@@ -263,10 +262,12 @@ export async function handleEventSearch(
     fallbackUsed = parsed.fallbackUsed;
     parserWarning = parsed.parserWarning;
 
-    // Saved household preferences fill only the constraints the sentence left
-    // unstated. Sent by the signed-in client; malformed input is ignored, not
-    // fatal, because personalization is never worth failing a search over.
-    if (body.preferences != null) {
+    // Saved household preferences fill only the constraints a new search left
+    // unstated. A follow-up already carries them, and filling them again would
+    // undo "Any town" or a removed chip. Sent by the signed-in client;
+    // malformed input is ignored, not fatal, because personalization is never
+    // worth failing a search over.
+    if (body.preferences != null && !priorIntent) {
       const preferences = validatePreferences(body.preferences);
       const personalized = applyPreferenceDefaults(intent, preferences);
       intent = personalized.intent;
@@ -299,7 +300,10 @@ export async function handleEventSearch(
   );
   const unresolved = unresolvedConstraints(intent, eligible);
 
-  const modelMatch = eligible.length
+  // With only dates, times, or towns left after a chip is removed, every
+  // eligible event fits. Asked to judge that, the model sometimes returned none.
+  const needsJudgment = eligible.length > 0 && (query !== "" || describeIntent(intent).length > 0);
+  const modelMatch = needsJudgment
     ? await matchEventsWithModel({
         query,
         intent,
@@ -309,7 +313,7 @@ export async function handleEventSearch(
     : null;
   // Without the model there is no judge of fit, so say so and keep only events
   // that share a category or keyword with the request.
-  if (eligible.length && !modelMatch) fallbackUsed = true;
+  if (needsJudgment && !modelMatch) fallbackUsed = true;
   const hasSubject = intent.categories.length > 0 || intent.keywords.length > 0;
 
   const rankedItems = modelMatch
@@ -329,16 +333,7 @@ export async function handleEventSearch(
           reason: explainMatch(item, intent),
         }));
 
-  const narrative = structuredExecution
-    ? null
-    : modelMatch
-      ? modelMatch.narrative
-      : await composeNarrative({
-          query,
-          intent,
-          results: rankedItems,
-          generate: dependencies.generate,
-        });
+  const narrative = structuredExecution ? null : modelMatch?.narrative;
   const matchMs = Date.now() - matchStartedAt;
   const response: EventSearchSuccess = {
     ok: true,

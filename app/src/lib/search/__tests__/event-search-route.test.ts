@@ -107,12 +107,16 @@ describe("POST /api/event-search", () => {
     let quotaCalls = 0;
     const parser = { parse: vi.fn() };
     const intent = { ...emptySearchIntent(), categories: ["Music" as const], towns: ["Cranford"] };
-    const listPublishedEvents = vi.fn(async () => []);
+    const listPublishedEvents = vi.fn(async () => [
+      eventFixture({ id: "jazz", title: "Jazz Night", date: "2026-08-22T23:00:00.000Z", category: "Music", town: "Cranford" }),
+    ]);
     const repository: EventRepository = { listPublishedEvents };
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
 
     const response = await handleEventSearch(request({ mode: "structured", intent }), {
       repository,
       parser,
+      generate,
       now: NOW,
       ingressLimiter: async () => { ingressCalls += 1; return true; },
       quotaLimiter: async () => { quotaCalls += 1; return true; },
@@ -124,6 +128,7 @@ describe("POST /api/event-search", () => {
     expect(listPublishedEvents).toHaveBeenCalledTimes(1);
     expect(ingressCalls).toBe(1);
     expect(quotaCalls).toBe(1);
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(parser.parse).not.toHaveBeenCalled();
   });
 
@@ -224,6 +229,25 @@ describe("POST /api/event-search", () => {
     expect(generate.mock.calls[0]![0].prompt).toContain("Subject: storytime");
   });
 
+  it("lists everything in range, without the model, once no subject is left", async () => {
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const response = await handleEventSearch(request({ mode: "structured", intent: { ...emptySearchIntent(), towns: ["Rahway"] } }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "dance", title: "Nutcracker", date: "2026-08-21T15:00:00.000Z", town: "Rahway" }),
+          eventFixture({ id: "elsewhere", title: "Book Sale", date: "2026-08-22T15:00:00.000Z", town: "Summit" }),
+        ];
+      } },
+      generate,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["dance"]);
+    expect(payload.fallbackUsed).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("says so, and drops unrelated events, when the matcher is unavailable", async () => {
     const response = await handleEventSearch(request({ query: "jazz" }), {
       repository: { async listPublishedEvents() {
@@ -240,6 +264,61 @@ describe("POST /api/event-search", () => {
     const payload = await response.json();
     expect(payload.fallbackUsed).toBe(true);
     expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["jazz"]);
+  });
+
+  it("still lists tonight's events when no model is available", async () => {
+    const response = await handleEventSearch(request({ query: "what's going on tonight" }), {
+      repository: { async listPublishedEvents() {
+        return [eventFixture({ id: "show", title: "Late Show", date: "2026-08-20T01:00:00.000Z" })];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["show"]);
+  });
+
+  it("lets a follow-up clear a saved preference", async () => {
+    const preferences = { towns: ["Westfield"], driveMinutes: null, childAges: [], interests: [], indoorPreference: "either", budgetMax: null, personalizeFriday: false };
+    const search = (body: Record<string, unknown>) => handleEventSearch(request({ ...body, preferences }), {
+      repository: { async listPublishedEvents() {
+        return [eventFixture({ id: "cranford", title: "Cranford Concert", date: "2026-08-22T23:00:00.000Z", town: "Cranford" })];
+      } },
+      parser: { async parse() { return emptySearchIntent(); } },
+      generate: async () => ({ matches: [{ eventId: "1", reason: "concert" }], narrative: [] }),
+      now: NOW,
+      skipRateLimit: true,
+    }).then((response) => response.json());
+
+    const first = await search({ query: "concerts" });
+    expect(first.intent.towns).toEqual(["Westfield"]);
+    expect(first.results).toEqual([]);
+    const cleared = await search({ query: "Any town", intent: first.intent });
+    expect(cleared.intent.towns).toEqual([]);
+    expect(cleared.results).toHaveLength(1);
+  });
+
+  it("rules out events whose stated facts break the request", async () => {
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const date = "2026-08-22T23:00:00.000Z";
+    await handleEventSearch(request({ query: "free for a 5 year old" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "adults", title: "Adults Night", date, minAge: 18 }),
+          eventFixture({ id: "paid", title: "Paid Show", date, costAmount: 30, isFree: false }),
+          eventFixture({ id: "unstated", title: "Puppet Show", date }),
+        ];
+      } },
+      parser: { async parse() { return { ...emptySearchIntent(), partyAges: [5], budget: { freeOnly: true, maxAmount: null } }; } },
+      generate,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const { prompt } = generate.mock.calls[0]![0];
+    expect(prompt).toContain("Puppet Show");
+    expect(prompt).not.toContain("Adults Night");
+    expect(prompt).not.toContain("Paid Show");
   });
 
   it("leaves out events that are already over and keeps date-only events for tonight", async () => {

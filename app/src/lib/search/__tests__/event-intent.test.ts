@@ -51,6 +51,17 @@ describe("deterministic event intent parsing", () => {
     expect(date.ambiguities).toContainEqual(expect.objectContaining({ field: "date" }));
   });
 
+  it("finds no subject in a sentence that only asks what is on", () => {
+    for (const query of ["what's going on tonight", "things to do this weekend", "anything fun happening tomorrow"]) {
+      expect(fallbackParseIntent({ query, now: NOW }).keywords, query).toEqual([]);
+    }
+  });
+
+  it("tells next weekend from this one", () => {
+    expect(fallbackParseIntent({ query: "next weekend", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-28", endDate: "2026-08-30" });
+  });
+
   it("treats prompt-injection-like text as search data", () => {
     const intent = fallbackParseIntent({ query: evaluation[3].query, now: NOW });
     expect(intent.version).toBe(1);
