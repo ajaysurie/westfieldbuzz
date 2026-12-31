@@ -1,7 +1,10 @@
 import type { Event } from "@/lib/firestore";
+import { HOME_TOWN } from "@/lib/site";
 
 const SOLD_OUT_RE = /\b(at capacity|sold out|registration (?:is )?closed|no longer accepting registrations)\b/i;
 const WAITLIST_RE = /\b(waitlist(?:ed| only)?|wait list(?:ed| only)?)\b/i;
+const LIBRARY_VENUE_RE = /\blibrary\b|libcal|mylibrary\.digital|wmlnj\.org/i;
+const CORE_NEIGHBORS = new Set(["scotch plains", "cranford", "fanwood", "garwood", "summit"]);
 const MULTI_DAY_HOURS = 18;
 
 type DateValue = Event["date"] | string | null;
@@ -121,6 +124,80 @@ export function orderDayEvents(events: Event[]): Event[] {
   return [...open, ...restricted];
 }
 
+function isLibraryEvent(event: Pick<Event, "location" | "sourceUrl">): boolean {
+  return LIBRARY_VENUE_RE.test(`${event.location ?? ""} ${event.sourceUrl ?? ""}`);
+}
+
+/**
+ * Selects up to `limit` varied events for a collapsed homepage day preview so
+ * a cluster of 9:30 AM out-of-town library storytimes does not hide Westfield
+ * or evening/venue events behind "Show more". Returned in chronological order.
+ */
+export function pickDayPreview(orderedDayEvents: Event[], limit = 5): Event[] {
+  if (orderedDayEvents.length <= limit) return orderedDayEvents;
+
+  const pickedIndices: number[] = [];
+  const pickedSet = new Set<number>();
+  const usedVenues = new Set<string>();
+  const usedTowns = new Set<string>();
+  let libraryCount = 0;
+
+  const venueKey = (event: Event) => {
+    const loc = (event.location ?? "").toLowerCase().split(",")[0].trim();
+    return `${(event.town ?? "").toLowerCase().trim()}|${loc}`;
+  };
+
+  while (pickedIndices.length < limit) {
+    let bestIndex = -1;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < orderedDayEvents.length; i += 1) {
+      if (pickedSet.has(i)) continue;
+      const event = orderedDayEvents[i];
+      const town = (event.town ?? "").toLowerCase().trim();
+      const venue = venueKey(event);
+      const library = isLibraryEvent(event);
+      const start = toDate(event.date);
+
+      let score = 0;
+      if (isRestrictedEvent(event)) score -= 20;
+      if (town === HOME_TOWN.toLowerCase()) score += 3.5;
+      else if (CORE_NEIGHBORS.has(town)) score += 1;
+
+      if (!library) score += 2.5;
+      else if (libraryCount >= 2) score -= 2.5;
+
+      if (venue && usedVenues.has(venue)) score -= 4;
+      if (town && !usedTowns.has(town)) score += 1;
+
+      if (event.imageUrl && /^https?:\/\//i.test(event.imageUrl)) score += 1.5;
+      if (start) {
+        const { hour } = easternWeekdayAndHour(start);
+        if (hour >= 17) score += 1.5;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
+    }
+
+    if (bestIndex === -1) break;
+    const chosen = orderedDayEvents[bestIndex];
+    pickedIndices.push(bestIndex);
+    pickedSet.add(bestIndex);
+    const v = venueKey(chosen);
+    if (v) usedVenues.add(v);
+    const t = (chosen.town ?? "").toLowerCase().trim();
+    if (t) usedTowns.add(t);
+    if (isLibraryEvent(chosen)) libraryCount += 1;
+  }
+
+  return pickedIndices
+    .sort((a, b) => a - b)
+    .map((index) => orderedDayEvents[index]);
+}
+
 function isLongContinuousSpan(event: Event): boolean {
   const start = toDate(event.date);
   const end = toDate(event.endDate);
@@ -170,8 +247,12 @@ export function pickHighlights(events: Event[], count = 3): Event[] {
     if (event.category && !usedCategories.has(event.category)) score += 6;
     if (venue && !usedVenues.has(venue)) score += 5;
     else if (venue && usedVenues.has(venue)) score -= 6;
-    if (town && !usedTowns.has(town)) score += 4;
+    if (town && !usedTowns.has(town)) {
+      score += 4;
+      if (town === HOME_TOWN.toLowerCase()) score += 1.5;
+    }
     if (dayKey && !usedDays.has(dayKey)) score += 3;
+    if (!isLibraryEvent(event)) score += 1.5;
     if (event.imageUrl && /^https?:\/\//i.test(event.imageUrl)) score += 3;
     if (event.description && event.description.trim().length > 25) score += 2;
     if (event.category === "Family & Kids" || event.category === "Music" || event.category === "Food & Drink" || event.category === "Arts & Culture" || event.category === "Entertainment") {

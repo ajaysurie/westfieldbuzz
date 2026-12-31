@@ -5,7 +5,9 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import EventCalendar, { localDateKey, moveCalendarMonth } from "@/components/EventCalendar";
 import EventCard from "@/components/EventCard";
+import TownMenu from "@/components/TownMenu";
 import { getPublicEvents, type Event } from "@/lib/firestore";
+import { townOptions } from "@/lib/events/agenda-filters";
 import { EVENT_CATEGORIES, type EventCategory } from "@/lib/events/types";
 import { publicEventQueryRange } from "@/lib/events/query-range";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
@@ -75,6 +77,8 @@ function EventsContent() {
   const activeCategory = categoryParam && EVENT_CATEGORIES.includes(categoryParam as EventCategory)
     ? categoryParam as EventCategory
     : null;
+  const townParam = searchParams.get("town")?.trim() || null;
+  const activeTown = townParam && townParam.length <= 60 ? townParam : null;
   const visibleMonth = monthFromParams(searchParams.get("month"), selectedDate);
 
   const [events, setEvents] = useState<Event[]>([]);
@@ -147,8 +151,32 @@ function EventsContent() {
 
   const categories = EVENT_CATEGORIES;
 
-  const filteredEvents = useMemo(() => publicEvents.filter((event) => {
-    if (activeCategory && event.category !== activeCategory) return false;
+  const availableTowns = useMemo(() => {
+    const towns = townOptions(publicEvents).map(({ town, count }) => ({
+      value: town,
+      label: town,
+      count,
+    }));
+    if (activeTown && !towns.some((entry) => entry.value.toLowerCase() === activeTown.toLowerCase())) {
+      return [...towns, { value: activeTown, label: activeTown, count: 0 }];
+    }
+    return towns;
+  }, [activeTown, publicEvents]);
+
+  const matchesTown = useCallback(
+    (event: Event) => !activeTown || (event.town ?? "").trim().toLowerCase() === activeTown.toLowerCase(),
+    [activeTown],
+  );
+
+  const townScopedEvents = useMemo(
+    () => publicEvents.filter((event) => {
+      if (activeCategory && event.category !== activeCategory) return false;
+      return matchesTown(event);
+    }),
+    [activeCategory, matchesTown, publicEvents],
+  );
+
+  const filteredEvents = useMemo(() => townScopedEvents.filter((event) => {
     if (isWeekendMode) return isInWeekendWindow(toDate(event), activeWeekend);
     const key = easternDateKey(toDate(event));
     if (selectedDate) return key === selectedDate;
@@ -157,7 +185,7 @@ function EventsContent() {
         toDate(event).getFullYear() === visibleMonth.year;
     }
     return true;
-  }), [activeCategory, activeWeekend, isWeekendMode, publicEvents, selectedDate, view, visibleMonth.month, visibleMonth.year]);
+  }), [activeWeekend, isWeekendMode, selectedDate, townScopedEvents, view, visibleMonth.month, visibleMonth.year]);
 
   const recurrenceLabels = useMemo(
     () => detectWeeklyRecurrence(publicEvents.map((event) => ({
@@ -224,9 +252,9 @@ function EventsContent() {
     updateParams({ weekend: "1", date: null, month: null, view: null });
   }
 
-  const hasFilters = Boolean(activeCategory || selectedDate || isWeekendMode);
+  const hasFilters = Boolean(activeCategory || activeTown || selectedDate || isWeekendMode);
 
-  const resultsHeading = isWeekendMode
+  const resultsHeadingBase = isWeekendMode
     ? weekendFridayKey
       ? `Weekend · ${activeWeekend.label}`
       : `${activeWeekend.isNextWeekend ? "Next weekend" : "This weekend"} · ${activeWeekend.label}`
@@ -235,6 +263,7 @@ function EventsContent() {
       : view === "calendar"
         ? "This month"
         : "Upcoming events";
+  const resultsHeading = activeTown ? `${resultsHeadingBase} · ${activeTown}` : resultsHeadingBase;
 
   return (
     <>
@@ -259,23 +288,36 @@ function EventsContent() {
               Calendar
             </button>
           </div>
-          <div className="date-nav">
-            <button
-              type="button"
-              onClick={() => moveFocus(-1)}
-              aria-label={isWeekendMode ? "Previous weekend" : view === "calendar" ? "Previous month or day" : "Previous day"}
-            >
-              ←
-            </button>
-            <button type="button" onClick={chooseToday}>Today</button>
-            <button type="button" onClick={toggleWeekend} aria-pressed={isWeekendMode}>Weekend</button>
-            <button
-              type="button"
-              onClick={() => moveFocus(1)}
-              aria-label={isWeekendMode ? "Next weekend" : view === "calendar" ? "Next month or day" : "Next day"}
-            >
-              →
-            </button>
+          <div className="events-toolbar__controls">
+            {!loading && availableTowns.length > 1 && (
+              <TownMenu
+                placeholder="All towns"
+                allLabel="All towns"
+                ariaLabel="Filter by town"
+                value={activeTown}
+                options={availableTowns}
+                align="right"
+                onChange={(town) => updateParams({ town })}
+              />
+            )}
+            <div className="date-nav">
+              <button
+                type="button"
+                onClick={() => moveFocus(-1)}
+                aria-label={isWeekendMode ? "Previous weekend" : view === "calendar" ? "Previous month or day" : "Previous day"}
+              >
+                ←
+              </button>
+              <button type="button" onClick={chooseToday}>Today</button>
+              <button type="button" onClick={toggleWeekend} aria-pressed={isWeekendMode}>Weekend</button>
+              <button
+                type="button"
+                onClick={() => moveFocus(1)}
+                aria-label={isWeekendMode ? "Next weekend" : view === "calendar" ? "Next month or day" : "Next day"}
+              >
+                →
+              </button>
+            </div>
           </div>
         </section>
 
@@ -283,10 +325,7 @@ function EventsContent() {
           {weekDays.map((day) => {
             const key = localDateKey(day);
             const isSelected = selectedDate === key;
-            const count = publicEvents.filter((event) => {
-              if (activeCategory && event.category !== activeCategory) return false;
-              return easternDateKey(toDate(event)) === key;
-            }).length;
+            const count = townScopedEvents.filter((event) => easternDateKey(toDate(event)) === key).length;
             return (
               <button
                 key={key}
@@ -321,7 +360,7 @@ function EventsContent() {
 
         {view === "calendar" && !loading && !error && (
           <EventCalendar
-            events={activeCategory ? publicEvents.filter((event) => event.category === activeCategory) : publicEvents}
+            events={townScopedEvents}
             selectedDate={selectedDate}
             viewMonth={visibleMonth.month}
             viewYear={visibleMonth.year}
@@ -358,32 +397,49 @@ function EventsContent() {
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
               <h3>
-                {isWeekendMode && activeCategory
-                  ? `No ${activeCategory} listings for ${activeWeekend.label}`
-                  : isWeekendMode
-                    ? `No events listed for ${activeWeekend.label}`
-                    : selectedDate && activeCategory
-                      ? `No ${activeCategory} listings on ${readableDate(selectedDate)}`
-                      : selectedDate
-                        ? `No events on ${readableDate(selectedDate)}`
-                        : activeCategory
-                          ? `No ${activeCategory} listings in this view`
-                          : "Nothing matches this view"}
+                {isWeekendMode && activeCategory && activeTown
+                  ? `No ${activeCategory} listings in ${activeTown} for ${activeWeekend.label}`
+                  : isWeekendMode && activeTown
+                    ? `No events in ${activeTown} for ${activeWeekend.label}`
+                    : isWeekendMode && activeCategory
+                      ? `No ${activeCategory} listings for ${activeWeekend.label}`
+                      : isWeekendMode
+                        ? `No events listed for ${activeWeekend.label}`
+                        : selectedDate && activeTown
+                          ? `No ${activeCategory ? `${activeCategory} ` : ""}events in ${activeTown} on ${readableDate(selectedDate)}`
+                          : selectedDate && activeCategory
+                            ? `No ${activeCategory} listings on ${readableDate(selectedDate)}`
+                            : selectedDate
+                              ? `No events on ${readableDate(selectedDate)}`
+                              : activeTown && activeCategory
+                                ? `No ${activeCategory} listings in ${activeTown}`
+                                : activeTown
+                                  ? `No events listed in ${activeTown}`
+                                  : activeCategory
+                                    ? `No ${activeCategory} listings in this view`
+                                    : "Nothing matches this view"}
               </h3>
               <p>
-                {isWeekendMode && activeCategory
-                  ? "See everything happening that weekend, or step to another weekend."
-                  : selectedDate && activeCategory
-                    ? `See what else is happening on ${weekdayOf(selectedDate)}, or pick another day.`
-                    : "Try a different day or clear the filters."}
+                {activeTown
+                  ? "See everything across Westfield and nearby towns, or try another day."
+                  : isWeekendMode && activeCategory
+                    ? "See everything happening that weekend, or step to another weekend."
+                    : selectedDate && activeCategory
+                      ? `See what else is happening on ${weekdayOf(selectedDate)}, or pick another day.`
+                      : "Try a different day or clear the filters."}
               </p>
               <div className="state-panel__actions">
-                {isWeekendMode && activeCategory && (
+                {activeTown && (
+                  <button type="button" onClick={() => updateParams({ town: null })}>
+                    Show all towns
+                  </button>
+                )}
+                {!activeTown && isWeekendMode && activeCategory && (
                   <button type="button" onClick={() => updateParams({ category: null })}>
                     Show all weekend events
                   </button>
                 )}
-                {selectedDate && activeCategory && (
+                {!activeTown && selectedDate && activeCategory && (
                   <button type="button" onClick={() => updateParams({ category: null })}>
                     See all {weekdayOf(selectedDate)} events
                   </button>
@@ -391,8 +447,8 @@ function EventsContent() {
                 {hasFilters && (
                   <button
                     type="button"
-                    className={(selectedDate || isWeekendMode) && activeCategory ? "state-panel__secondary" : undefined}
-                    onClick={() => updateParams({ category: null, date: null, weekend: null })}
+                    className={(activeTown || ((selectedDate || isWeekendMode) && activeCategory)) ? "state-panel__secondary" : undefined}
+                    onClick={() => updateParams({ category: null, town: null, date: null, weekend: null })}
                   >
                     Clear filters
                   </button>

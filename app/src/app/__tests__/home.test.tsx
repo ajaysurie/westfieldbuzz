@@ -160,4 +160,41 @@ describe("homepage agenda", () => {
     expect(screen.queryByText(/calmer Friday ritual/i)).not.toBeInTheDocument();
     expect(screen.getByTestId("home-search")).toHaveTextContent("Free fun for a 5-year-old | Music in Scotch Plains | A low-key Friday night");
   });
+
+  it("tucks overflow towns into the More towns menu and filters when selected", () => {
+    const mondayIso = "2026-12-14T15:00:00.000Z";
+    const mk = (id: string, title: string, town: string): SerializedHomeEvent => ({
+      ...event,
+      id,
+      title,
+      date: "2026-12-14T18:00:00Z",
+      town,
+    });
+    render(
+      <HomeContent
+        weekLabel="December 14, 2026"
+        weatherRange={{ startKey: "2026-12-14", endKey: "2026-12-20" }}
+        nowIso={mondayIso}
+        initialEvents={[
+          mk("t1", "Westfield Show", "Westfield"),
+          mk("t2", "Scotch Plains Show", "Scotch Plains"),
+          mk("t3", "Cranford Show", "Cranford"),
+          mk("t4", "Summit Show", "Summit"),
+          mk("t5", "Fanwood Show", "Fanwood"),
+          mk("t6", "Chatham Show", "Chatham"),
+          mk("t7", "Millburn Show", "Millburn"),
+        ]}
+      />
+    );
+
+    const agenda = screen.getByRole("region", { name: "More this week" });
+    const moreTrigger = within(agenda).getByRole("button", { name: "More towns" });
+    fireEvent.click(moreTrigger);
+    fireEvent.click(within(agenda).getByRole("option", { name: /Chatham/i }));
+
+    expect(within(agenda).getByText("Chatham Show")).toBeInTheDocument();
+    expect(within(agenda).queryByText("Westfield Show")).not.toBeInTheDocument();
+    expect(moreTrigger).toHaveTextContent("Chatham");
+    expect(moreTrigger).toHaveAttribute("aria-pressed", "true");
+  });
 });
