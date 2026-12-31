@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { EventSearchSuccess } from "@/lib/search/search-contract";
 import type { SearchableEvent } from "@/lib/search/event-retrieval";
+import { startsAtEasternMidnight } from "@/lib/events/upcoming";
 import { townSuffix } from "@/lib/events/display-text";
 
 const CATEGORY_IMAGES: Record<string, string> = {
@@ -20,19 +21,22 @@ const CATEGORY_IMAGES: Record<string, string> = {
   Markets: "/event-cats/market.png",
 };
 
-/** "SAT 10:30 AM" — the overlay badge; the full date lives on the event page. */
+/** "SAT, JAN 16 · 10:30 AM". Results can span months, so a weekday alone misleads. */
 function badgeLabel(event: SearchableEvent): string {
   const start = new Date(event.date);
-  const weekday = new Intl.DateTimeFormat("en-US", {
+  const day = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     weekday: "short",
+    month: "short",
+    day: "numeric",
   }).format(start).toUpperCase();
+  if (startsAtEasternMidnight(start)) return day;
   const time = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     hour: "numeric",
     minute: "2-digit",
   }).format(start);
-  return `${weekday} ${time}`;
+  return `${day} · ${time}`;
 }
 
 /** Cost text for the meta line. Free events skip this — the FREE badge
@@ -102,9 +106,6 @@ export default function SearchResults({ result }: { result: EventSearchSuccess }
       <section className="rounded-2xl border border-black/8 bg-paper-pure px-6 py-10 text-center shadow-sm">
         <h2 className="font-[family-name:var(--font-display)] text-3xl text-ink">No exact matches yet</h2>
         <p className="mx-auto mt-2 max-w-lg text-sm text-ink-light">Nothing on the calendar matches every part of that yet. Widening the dates or dropping one requirement usually turns something up.</p>
-        <ul className="mx-auto mt-5 grid max-w-md gap-2 text-left text-sm text-ink-light">
-          {result.suggestions.map((suggestion) => <li key={suggestion}>• {suggestion}</li>)}
-        </ul>
         <Link href="/events" className="mt-6 inline-flex min-h-11 items-center rounded-xl bg-accent px-4 text-sm font-bold text-white no-underline">Browse the calendar</Link>
       </section>
     );

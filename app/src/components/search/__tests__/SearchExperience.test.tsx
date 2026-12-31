@@ -261,4 +261,15 @@ describe("SearchExperience", () => {
       vi.useRealTimers();
     }
   });
+
+  it("keeps the original request in the box when a follow-up runs", async () => {
+    vi.spyOn(global, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ ...successPayload("live music Friday"), suggestions: ["Any day"] }), { status: 200 })
+    );
+    render(<SearchExperience initialQuery="live music Friday" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Any day" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))).toMatchObject({ query: "Any day", intent: { keywords: ["live music Friday"] } });
+    expect(screen.getByLabelText("Describe the event you want")).toHaveValue("live music Friday");
+  });
 });

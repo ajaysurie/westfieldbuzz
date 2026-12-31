@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import type { SearchIntent } from "@/lib/search/event-intent";
+import { withoutIntentChip, type SearchIntent } from "@/lib/search/event-intent";
 import type { EventSearchResponse, EventSearchSuccess } from "@/lib/search/search-contract";
 import SearchForm from "./SearchForm";
 import IntentChips from "./IntentChips";
@@ -56,20 +56,6 @@ function rememberQueryInUrl(sentence: string) {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
-function removeIntentValue(intent: SearchIntent, field: string, label: string): SearchIntent {
-  const next = structuredClone(intent);
-  if (field === "dateWindow") next.dateWindow = null;
-  if (field === "maxDriveMinutes") next.maxDriveMinutes = null;
-  if (field === "budget") next.budget = null;
-  if (field === "environment") next.environment = null;
-  if (field === "registration") next.registration = null;
-  if (field === "partyAges") next.partyAges = next.partyAges.filter((age) => `Age ${age}` !== label);
-  if (field === "towns") next.towns = next.towns.filter((town) => town !== label);
-  if (field === "categories") next.categories = next.categories.filter((category) => category !== label);
-  if (field === "timeOfDay") next.timeOfDay = next.timeOfDay.filter((part) => part.toLowerCase() !== label.toLowerCase());
-  if (field === "exclusions") next.exclusions.categories = next.exclusions.categories.filter((category) => `Not ${category}` !== label);
-  return next;
-}
 export default function SearchExperience({ initialQuery = "" }: { initialQuery?: string }) {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.uid;
@@ -169,12 +155,13 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
     void search(query);
   };
   const refine = (sentence: string) => {
-    setQuery(sentence);
+    // The box keeps the original request; a fragment like "Any day" there
+    // would be searched on its own the next time the reader presses Search.
     void search(sentence, result?.intent ?? null);
   };
   const removeChip = (field: string, label: string) => {
     if (!result) return;
-    const nextIntent = removeIntentValue(result.intent, field, label);
+    const nextIntent = withoutIntentChip(result.intent, field, label);
     void search("", null, nextIntent);
   };
 

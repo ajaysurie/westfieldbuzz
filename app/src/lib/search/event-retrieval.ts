@@ -4,6 +4,7 @@ import type {
   EventFreshness,
   EventStatus,
 } from "@/lib/events/types";
+import { startsAtEasternMidnight } from "@/lib/events/upcoming";
 import {
   SEARCH_TIME_ZONE,
   localDateString,
@@ -241,12 +242,34 @@ export function filterEvents(
   return events.filter((event) => eventMatchesIntent(event, intent));
 }
 
+/** True when a fact the source stated rules the event out. A missing fact never does. */
+function statedFactsConflict(event: SearchableEvent, intent: SearchIntent): boolean {
+  const { budget } = intent;
+  if (budget?.freeOnly && (event.isFree === false || (event.costAmount ?? 0) > 0)) return true;
+  if (budget?.maxAmount != null && !budget.freeOnly && (event.costAmount ?? 0) > budget.maxAmount) return true;
+  if (intent.environment && event.environment && event.environment !== intent.environment) return true;
+  if (intent.registration && event.registration && event.registration !== intent.registration) return true;
+  if (intent.registration === "drop-in" && event.availability === "registration-required") return true;
+  if (intent.maxDriveMinutes != null && (event.driveMinutes ?? 0) > intent.maxDriveMinutes) return true;
+  if (
+    intent.availability.length &&
+    event.availability !== "unknown" &&
+    !intent.availability.includes(event.availability as never)
+  ) {
+    return true;
+  }
+  // A family's ages can span an event's range, so one fitting member is enough.
+  return (
+    intent.partyAges.length > 0 &&
+    intent.partyAges.every((age) => age < (event.minAge ?? 0) || age > (event.maxAge ?? Infinity))
+  );
+}
+
 /**
  * Objective eligibility only: publication, freshness, status, availability,
- * dates, town, and exclusions. These fields are reliably populated, so they
- * can gate safely. Semantic constraints (category, keywords, budget, ages,
- * environment) are deliberately left out — most event docs lack structured
- * values for them, and the model matcher reads that meaning from the text.
+ * dates, town, exclusions, and facts the source stated. Most event docs state
+ * no price, age, or setting, so a missing one passes and the model matcher
+ * judges it, along with category and keywords, from the event's text.
  */
 export function hardBoundsMatch(
   event: SearchableEvent,
@@ -270,12 +293,19 @@ export function hardBoundsMatch(
   ) {
     return false;
   }
-  if (intent.timeOfDay.length && !matchesTimeOfDay(local.hour, intent.timeOfDay)) {
+  // A midnight start means the source gave only a date, so no part of the day
+  // rules it out.
+  if (
+    intent.timeOfDay.length &&
+    !startsAtEasternMidnight(new Date(event.date)) &&
+    !matchesTimeOfDay(local.hour, intent.timeOfDay)
+  ) {
     return false;
   }
   if (intent.towns.length && !intent.towns.some((town) => normalized(town) === normalized(event.town))) {
     return false;
   }
+  if (statedFactsConflict(event, intent)) return false;
   if (intent.exclusions.categories.includes(event.category)) return false;
   const haystack = normalized(`${event.title} ${event.description} ${event.tags.join(" ")}`);
   if (intent.exclusions.keywords.some((word) => haystack.includes(normalized(word)))) {

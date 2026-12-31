@@ -11,6 +11,11 @@ describe("easternMidnight", () => {
     expect(easternMidnight(new Date("2026-07-04T15:00:00Z")).toISOString()).toBe("2026-07-04T04:00:00.000Z");
   });
 
+  it("stays on the right day when the clocks change", () => {
+    expect(easternMidnight(new Date("2027-03-14T15:00:00Z")).toISOString()).toBe("2027-03-14T05:00:00.000Z");
+    expect(easternMidnight(new Date("2027-11-07T15:00:00Z")).toISOString()).toBe("2027-11-07T04:00:00.000Z");
+  });
+
   it("steps whole Eastern days forward", () => {
     expect(easternMidnightAfter(new Date("2026-12-11T00:30:00Z"), 9).toISOString()).toBe("2026-12-19T05:00:00.000Z");
   });

@@ -6,6 +6,7 @@ import {
   intentChips as chipsForIntent,
   sanitizeSearchQuery,
   validateSearchIntent,
+  withoutIntentChip,
 } from "../event-intent";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
@@ -50,6 +51,31 @@ describe("deterministic event intent parsing", () => {
     expect(date.ambiguities).toContainEqual(expect.objectContaining({ field: "date" }));
   });
 
+  it("finds no subject in a sentence that only asks what is on", () => {
+    for (const query of ["what's going on tonight", "things to do this weekend", "anything fun happening tomorrow", "Friday night", "What about Sunday?", "Only free things", "what's on this week"]) {
+      expect(fallbackParseIntent({ query, now: NOW }).keywords, query).toEqual([]);
+    }
+  });
+
+  it("tells next weekend from this one", () => {
+    expect(fallbackParseIntent({ query: "next weekend", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-28", endDate: "2026-08-30" });
+  });
+
+  it("reads this week and next week as Monday-to-Sunday weeks", () => {
+    expect(fallbackParseIntent({ query: "what's on this week", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-19", endDate: "2026-08-23" });
+    expect(fallbackParseIntent({ query: "crafts next week", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-24", endDate: "2026-08-30" });
+  });
+
+  it("does not read step-free or gluten-free as a price", () => {
+    for (const query of ["step-free concerts", "step free concerts", "gluten-free cooking"]) {
+      expect(fallbackParseIntent({ query, now: NOW }).budget, query).toBeNull();
+    }
+    expect(fallbackParseIntent({ query: "free concerts", now: NOW }).budget?.freeOnly).toBe(true);
+  });
+
   it("treats prompt-injection-like text as search data", () => {
     const intent = fallbackParseIntent({ query: evaluation[3].query, now: NOW });
     expect(intent.version).toBe(1);
@@ -67,6 +93,16 @@ describe("deterministic event intent parsing", () => {
     expect(validateSearchIntent(valid)).toEqual(valid);
     expect(validateSearchIntent({ ...valid, version: 2 })).toBeNull();
     expect(validateSearchIntent({ ...valid, partyAges: [-1] })).toBeNull();
+  });
+});
+
+describe("withoutIntentChip", () => {
+  it("drops the keywords a category stood for and keeps the rest", () => {
+    const intent = { ...emptySearchIntent(), categories: ["Music" as const], keywords: ["live music", "halloween"], towns: ["Rahway"] };
+    const next = withoutIntentChip(intent, "categories", "Music");
+    expect(next.categories).toEqual([]);
+    expect(next.keywords).toEqual(["halloween"]);
+    expect(next.towns).toEqual(["Rahway"]);
   });
 });
 

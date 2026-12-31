@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   MAX_SEARCH_QUERY_LENGTH,
+  mentionsCategory,
   sanitizeSearchQuery,
   validateSearchIntent,
   type SearchIntent,
@@ -14,7 +15,8 @@ import {
   type SearchableEvent,
   type SearchFactName,
 } from "@/lib/search/event-retrieval";
-import { rankEvents } from "@/lib/search/event-ranking";
+import { hasEnded } from "@/lib/events/upcoming";
+import { rankEvents, type RankedEvent } from "@/lib/search/event-ranking";
 import { explainMatch, resultLabel } from "@/lib/search/event-explanations";
 import type {
   EventSearchFailure,
@@ -29,9 +31,8 @@ import {
 import { createFirestoreEventRepository } from "@/lib/server/event-query/firestore-event-repository";
 import { applyPreferenceDefaults } from "@/lib/preference-defaults";
 import { validatePreferences } from "@/lib/server/account/preferences";
-import { composeNarrative } from "@/lib/server/search-narrative";
 import type { GenerateJson } from "@/lib/server/ai";
-import { matchEventsWithModel } from "@/lib/server/search-matcher";
+import { collapseSeries, describeIntent, matchEventsWithModel } from "@/lib/server/search-matcher";
 import {
   allowEventSearchIngress,
   consumeEventSearchQuota,
@@ -81,14 +82,16 @@ async function readBoundedBody(request: Request): Promise<string | null> {
   return text + decoder.decode();
 }
 
+/** Tappable follow-ups for an empty result; each one is sent as a refinement. */
 function noMatchSuggestions(intent: SearchIntent): string[] {
   const suggestions: string[] = [];
-  if (intent.maxDriveMinutes != null) suggestions.push("Try a wider drive time");
-  if (intent.budget) suggestions.push("Remove the budget limit");
-  if (intent.environment) suggestions.push("Include indoor and outdoor events");
-  if (intent.partyAges.length) suggestions.push("Browse events without a listed age range");
-  if (intent.dateWindow) suggestions.push("Check nearby dates in the calendar");
-  if (!suggestions.length) suggestions.push("Browse the full event calendar");
+  if (intent.dateWindow) suggestions.push("Any day");
+  if (intent.budget) suggestions.push("Any price");
+  if (intent.partyAges.length) suggestions.push("Any age");
+  if (intent.environment) suggestions.push("Indoors or outdoors");
+  if (intent.maxDriveMinutes != null) suggestions.push("Any distance");
+  if (intent.towns.length) suggestions.push("Any town");
+  if (intent.timeOfDay.length) suggestions.push("Any time");
   return suggestions.slice(0, 3);
 }
 
@@ -104,8 +107,7 @@ function requestedFacts(intent: SearchIntent): Array<[SearchFactName, string]> {
 }
 
 function unresolvedConstraints(intent: SearchIntent, events: Awaited<ReturnType<EventRepository["listPublishedEvents"]>>): string[] {
-  // With no events in bounds there is nothing unverified to report, and the
-  // warnings would crowd out the "widen the dates" suggestions.
+  // With no events in bounds there is nothing unverified to report.
   if (!events.length) return [];
   return requestedFacts(intent)
     .filter(([fact]) => !events.some((event) => event.factEvidence[fact] === "known"))
@@ -126,6 +128,27 @@ async function eventsForWindow(
     if (events.length < prefetch.window.limit) return events;
   }
   return repository.listPublishedEvents(window);
+}
+
+/** Charge the per-client and daily model quota; a response means stop. */
+async function rejectOverQuota(
+  request: Request,
+  now: Date,
+  dependencies: SearchDependencies
+): Promise<NextResponse<EventSearchFailure> | null> {
+  if (dependencies.skipRateLimit) return null;
+  try {
+    const allowed = await (dependencies.quotaLimiter ?? consumeEventSearchQuota)(request, now);
+    return allowed
+      ? null
+      : jsonFailure("rate_limited", "Too many searches. Please wait and try again.", 429);
+  } catch {
+    return jsonFailure(
+      "inventory_unavailable",
+      "Search is temporarily unavailable. Browse the calendar or try again shortly.",
+      503
+    );
+  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -194,6 +217,8 @@ export async function handleEventSearch(
       return jsonFailure("invalid_request", "The saved search state is not valid.", 400);
     }
     intent = validatedIntent;
+    const rejected = await rejectOverQuota(request, now, dependencies);
+    if (rejected) return rejected;
   } else {
     if (typeof body.query !== "string") {
       return jsonFailure("invalid_request", "A search sentence is required.", 400);
@@ -216,22 +241,8 @@ export async function handleEventSearch(
       }
     }
 
-    if (!dependencies.skipRateLimit) {
-      try {
-        const allowed = await (
-          dependencies.quotaLimiter ?? consumeEventSearchQuota
-        )(request, now);
-        if (!allowed) {
-          return jsonFailure("rate_limited", "Too many searches. Please wait and try again.", 429);
-        }
-      } catch {
-        return jsonFailure(
-          "inventory_unavailable",
-          "Search is temporarily unavailable. Browse the calendar or try again shortly.",
-          503
-        );
-      }
-    }
+    const rejected = await rejectOverQuota(request, now, dependencies);
+    if (rejected) return rejected;
 
     // Most searches fall inside the default window, so load it while the
     // model parses the sentence instead of after.
@@ -251,10 +262,12 @@ export async function handleEventSearch(
     fallbackUsed = parsed.fallbackUsed;
     parserWarning = parsed.parserWarning;
 
-    // Saved household preferences fill only the constraints the sentence left
-    // unstated. Sent by the signed-in client; malformed input is ignored, not
-    // fatal, because personalization is never worth failing a search over.
-    if (body.preferences != null) {
+    // Saved household preferences fill only the constraints a new search left
+    // unstated. A follow-up already carries them, and filling them again would
+    // undo "Any town" or a removed chip. Sent by the signed-in client;
+    // malformed input is ignored, not fatal, because personalization is never
+    // worth failing a search over.
+    if (body.preferences != null && !priorIntent) {
       const preferences = validatePreferences(body.preferences);
       const personalized = applyPreferenceDefaults(intent, preferences);
       intent = personalized.intent;
@@ -280,18 +293,37 @@ export async function handleEventSearch(
   // because structured fact fields are absent from most of the corpus.
   const retrieveMs = Date.now() - retrieveStartedAt;
   const matchStartedAt = Date.now();
-  const eligible = events.filter((event) => hardBoundsMatch(event, intent));
+  const eligible = events.filter(
+    (event) =>
+      hardBoundsMatch(event, intent) &&
+      !hasEnded({ date: new Date(event.date), endDate: event.endDate ? new Date(event.endDate) : null }, now)
+  );
   const unresolved = unresolvedConstraints(intent, eligible);
 
-  let modelMatch: Awaited<ReturnType<typeof matchEventsWithModel>> = null;
-  if (!structuredExecution && eligible.length) {
-    modelMatch = await matchEventsWithModel({
-      query,
-      candidates: eligible,
-      hints: { keywords: intent.keywords, categories: intent.categories },
-      generate: dependencies.generate,
-    });
-  }
+  // With only dates, times, or towns left after a chip is removed, every
+  // eligible event fits. Asked to judge that, the model sometimes returned none.
+  const needsJudgment = eligible.length > 0 && (query !== "" || describeIntent(intent).length > 0);
+  const modelMatch = needsJudgment
+    ? await matchEventsWithModel({
+        query,
+        intent,
+        candidates: eligible,
+        generate: dependencies.generate,
+      })
+    : null;
+  // Without the model there is no judge of fit, so say so and keep only events
+  // on the subject. A keyword in the title always counts; one in the description
+  // counts only when no category was recognized to say what the request is about.
+  if (needsJudgment && !modelMatch) fallbackUsed = true;
+  const onSubject = ({ event, contributions }: RankedEvent) => {
+    if (contributions.includes("keyword-title")) return true;
+    if (intent.categories.length) {
+      return intent.categories.some(
+        (category) => category === event.category || mentionsCategory(category, `${event.title} ${event.description}`)
+      );
+    }
+    return !intent.keywords.length || contributions.includes("keyword-description");
+  };
 
   const rankedItems = modelMatch
     ? modelMatch.matches.slice(0, 50).map((item, index) => ({
@@ -300,23 +332,17 @@ export async function handleEventSearch(
         label: resultLabel(index),
         reason: item.reason,
       }))
-    : rankEvents(eligible, intent, now).slice(0, 50).map((item, index) => ({
-        event: item.event,
-        rank: index + 1,
-        label: resultLabel(index),
-        reason: explainMatch(item, intent),
-      }));
+    : rankEvents(collapseSeries(eligible), intent, now)
+        .filter(onSubject)
+        .slice(0, 50)
+        .map((item, index) => ({
+          event: item.event,
+          rank: index + 1,
+          label: resultLabel(index),
+          reason: explainMatch(item, intent),
+        }));
 
-  const narrative = structuredExecution
-    ? null
-    : modelMatch
-      ? modelMatch.narrative
-      : await composeNarrative({
-          query,
-          intent,
-          results: rankedItems,
-          generate: dependencies.generate,
-        });
+  const narrative = structuredExecution ? null : modelMatch?.narrative;
   const matchMs = Date.now() - matchStartedAt;
   const response: EventSearchSuccess = {
     ok: true,
@@ -328,7 +354,7 @@ export async function handleEventSearch(
     ...(appliedPreferenceFields.length ? { appliedPreferenceFields } : {}),
     ...(narrative ? { narrative } : {}),
     ambiguities: intent.ambiguities,
-    suggestions: rankedItems.length ? [] : [...unresolved, ...noMatchSuggestions(intent)].slice(0, 3),
+    suggestions: rankedItems.length ? [] : noMatchSuggestions(intent),
     unresolvedConstraints: unresolved,
     meta: {
       // What was actually checked: the events in bounds, or the subset the

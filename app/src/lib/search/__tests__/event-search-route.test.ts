@@ -4,6 +4,7 @@ import { handleEventSearch } from "@/app/api/event-search/handler";
 import type { EventRepository } from "../event-retrieval";
 import { eventFixture } from "./test-events";
 import type { GenerateJson } from "@/lib/server/ai";
+import { MAX_CANDIDATES_IN_PROMPT } from "@/lib/server/search-matcher";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
 /** No AI Gateway: every model call fails the way an unconfigured deploy does. */
@@ -42,12 +43,10 @@ describe("POST /api/event-search", () => {
     const payload = await response.json();
     expect(payload.ok).toBe(true);
     expect(payload.results).toEqual([]);
-    expect(payload.suggestions).toContain("Include indoor and outdoor events");
+    expect(payload.suggestions).toContain("Indoors or outdoors");
     expect(JSON.stringify(payload)).not.toMatch(/sample|made up|suggested event/i);
-    // No events in bounds means nothing unverified; the widen-the-search
-    // suggestions keep their slots.
     expect(payload.unresolvedConstraints).toEqual([]);
-    expect(payload.suggestions).toContain("Check nearby dates in the calendar");
+    expect(payload.suggestions).toContain("Any day");
   });
 
   it("validates query and prior intent limits", async () => {
@@ -103,17 +102,21 @@ describe("POST /api/event-search", () => {
     expect(quotaCalls).toBe(1);
   });
 
-  it("executes a validated structured intent without invoking the model or expensive quota", async () => {
+  it("runs a structured intent without parsing, charging quota because the matcher runs", async () => {
     let ingressCalls = 0;
     let quotaCalls = 0;
     const parser = { parse: vi.fn() };
     const intent = { ...emptySearchIntent(), categories: ["Music" as const], towns: ["Cranford"] };
-    const listPublishedEvents = vi.fn(async () => []);
+    const listPublishedEvents = vi.fn(async () => [
+      eventFixture({ id: "jazz", title: "Jazz Night", date: "2026-08-22T23:00:00.000Z", category: "Music", town: "Cranford" }),
+    ]);
     const repository: EventRepository = { listPublishedEvents };
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
 
     const response = await handleEventSearch(request({ mode: "structured", intent }), {
       repository,
       parser,
+      generate,
       now: NOW,
       ingressLimiter: async () => { ingressCalls += 1; return true; },
       quotaLimiter: async () => { quotaCalls += 1; return true; },
@@ -124,7 +127,8 @@ describe("POST /api/event-search", () => {
     expect(payload.intent).toEqual(intent);
     expect(listPublishedEvents).toHaveBeenCalledTimes(1);
     expect(ingressCalls).toBe(1);
-    expect(quotaCalls).toBe(0);
+    expect(quotaCalls).toBe(1);
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(parser.parse).not.toHaveBeenCalled();
   });
 
@@ -190,10 +194,10 @@ describe("POST /api/event-search", () => {
   });
 
   it("reports the events the model was shown, not every eligible event", async () => {
-    const events = Array.from({ length: 75 }, (_, index) =>
+    const events = Array.from({ length: MAX_CANDIDATES_IN_PROMPT + 15 }, (_, index) =>
       eventFixture({ id: `e${index}`, title: `Program ${index}`, date: new Date(Date.UTC(2026, 7, 20 + (index % 20), 16)).toISOString() })
     );
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "e0", reason: "fits" }], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "1", reason: "fits" }], narrative: [] }));
     const response = await handleEventSearch(request({ query: "programs" }), {
       repository: { async listPublishedEvents() { return events; } },
       parser: { async parse() { return emptySearchIntent(); } },
@@ -203,6 +207,171 @@ describe("POST /api/event-search", () => {
     });
     const payload = await response.json();
     expect(generate).toHaveBeenCalledTimes(1);
-    expect(payload.meta.candidateCount).toBe(60);
+    expect(payload.meta.candidateCount).toBe(MAX_CANDIDATES_IN_PROMPT);
+  });
+
+  it("matches a removed chip's remaining filters with the model", async () => {
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "2", reason: "storytime" }], narrative: [] }));
+    const intent = { ...emptySearchIntent(), keywords: ["storytime"] };
+    const response = await handleEventSearch(request({ mode: "structured", intent }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "chess", title: "Chess Lessons", date: "2026-08-21T15:00:00.000Z" }),
+          eventFixture({ id: "story", title: "Family Storytime", date: "2026-08-22T15:00:00.000Z" }),
+        ];
+      } },
+      generate,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["story"]);
+    expect(generate.mock.calls[0]![0].prompt).toContain("Subject: storytime");
+  });
+
+  it("lists everything in range, without the model, once no subject is left", async () => {
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const response = await handleEventSearch(request({ mode: "structured", intent: { ...emptySearchIntent(), towns: ["Rahway"] } }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "dance", title: "Nutcracker", date: "2026-08-21T15:00:00.000Z", town: "Rahway" }),
+          eventFixture({ id: "elsewhere", title: "Book Sale", date: "2026-08-22T15:00:00.000Z", town: "Summit" }),
+        ];
+      } },
+      generate,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["dance"]);
+    expect(payload.fallbackUsed).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("says so, and drops unrelated events, when the matcher is unavailable", async () => {
+    const response = await handleEventSearch(request({ query: "jazz" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "chess", title: "Chess Lessons", date: "2026-08-21T15:00:00.000Z" }),
+          eventFixture({ id: "jazz", title: "Jazz Night", date: "2026-08-22T23:00:00.000Z", category: "Music" }),
+        ];
+      } },
+      parser: { async parse() { return { ...emptySearchIntent(), categories: ["Music" as const] }; } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.fallbackUsed).toBe(true);
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["jazz"]);
+  });
+
+  it("still lists tonight's events when no model is available", async () => {
+    const response = await handleEventSearch(request({ query: "what's going on tonight" }), {
+      repository: { async listPublishedEvents() {
+        return [eventFixture({ id: "show", title: "Late Show", date: "2026-08-20T01:00:00.000Z" })];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["show"]);
+  });
+
+  it("keeps the no-model answer on the category asked for", async () => {
+    const response = await handleEventSearch(request({ query: "Free live music Friday night" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "chess", title: "Chess Night", date: "2026-08-21T23:00:00.000Z" }),
+          eventFixture({ id: "concert", title: "Library Concert", date: "2026-08-21T23:30:00.000Z" }),
+        ];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["concert"]);
+  });
+
+  it.each(["Show me trivia", "trivia and a movie"])("finds a title match without the model for %s", async (query) => {
+    const response = await handleEventSearch(request({ query }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "trivia", title: "Trivia Night", date: "2026-08-21T23:00:00.000Z" }),
+          eventFixture({ id: "chess", title: "Chess Lessons", date: "2026-08-21T23:00:00.000Z" }),
+        ];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["trivia"]);
+  });
+
+  it("lets a follow-up clear a saved preference", async () => {
+    const preferences = { towns: ["Westfield"], driveMinutes: null, childAges: [], interests: [], indoorPreference: "either", budgetMax: null, personalizeFriday: false };
+    const search = (body: Record<string, unknown>) => handleEventSearch(request({ ...body, preferences }), {
+      repository: { async listPublishedEvents() {
+        return [eventFixture({ id: "cranford", title: "Cranford Concert", date: "2026-08-22T23:00:00.000Z", town: "Cranford" })];
+      } },
+      parser: { async parse() { return emptySearchIntent(); } },
+      generate: async () => ({ matches: [{ eventId: "1", reason: "concert" }], narrative: [] }),
+      now: NOW,
+      skipRateLimit: true,
+    }).then((response) => response.json());
+
+    const first = await search({ query: "concerts" });
+    expect(first.intent.towns).toEqual(["Westfield"]);
+    expect(first.results).toEqual([]);
+    const cleared = await search({ query: "Any town", intent: first.intent });
+    expect(cleared.intent.towns).toEqual([]);
+    expect(cleared.results).toHaveLength(1);
+  });
+
+  it("rules out events whose stated facts break the request", async () => {
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const date = "2026-08-22T23:00:00.000Z";
+    await handleEventSearch(request({ query: "free drop-in for a 5 year old" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "adults", title: "Adults Night", date, minAge: 18 }),
+          eventFixture({ id: "paid", title: "Paid Show", date, costAmount: 30, isFree: false }),
+          eventFixture({ id: "signup", title: "Signup Class", date, availability: "registration-required" }),
+          eventFixture({ id: "unstated", title: "Puppet Show", date }),
+        ];
+      } },
+      parser: { async parse() { return { ...emptySearchIntent(), partyAges: [5], registration: "drop-in" as const, budget: { freeOnly: true, maxAmount: null } }; } },
+      generate,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const { prompt } = generate.mock.calls[0]![0];
+    expect(prompt).toContain("Puppet Show");
+    expect(prompt).not.toContain("Adults Night");
+    expect(prompt).not.toContain("Paid Show");
+    expect(prompt).not.toContain("Signup Class");
+  });
+
+  it("leaves out events that are already over and keeps date-only events for tonight", async () => {
+    const response = await handleEventSearch(request({ query: "tonight" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "over", title: "Early Concert", date: "2026-08-19T21:00:00.000Z", endDate: "2026-08-19T22:00:00.000Z" }),
+          eventFixture({ id: "date-only", title: "Town Festival", date: "2026-08-19T04:00:00.000Z" }),
+          eventFixture({ id: "later", title: "Late Show", date: "2026-08-20T01:00:00.000Z" }),
+        ];
+      } },
+      parser: { async parse() {
+        return { ...emptySearchIntent(), dateWindow: { startDate: "2026-08-19", endDate: "2026-08-19" }, timeOfDay: ["evening" as const] };
+      } },
+      generate: noModel,
+      now: new Date("2026-08-19T23:30:00.000Z"),
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id).sort()).toEqual(["date-only", "later"]);
   });
 });
