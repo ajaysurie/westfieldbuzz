@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Timestamp } from "firebase/firestore";
 import type { Event } from "@/lib/firestore";
-import { dedupeDayEvents, effectiveAvailability, orderDayEvents, pickHighlights } from "../feed-order";
+import { dedupeDayEvents, effectiveAvailability, orderDayEvents, pickDayPreview, pickHighlights } from "../feed-order";
 import { buildCalendar } from "../ical";
 
 function ts(iso: string): Timestamp {
@@ -78,6 +78,25 @@ describe("feed-order", () => {
     ];
     const picks = pickHighlights(events, 3);
     expect(picks.map((e) => e.id)).toContain("sat-pm");
+  });
+
+  it("keeps Westfield and non-library events visible in the 5-event day preview instead of 5 morning library storytimes", () => {
+    const day = [
+      makeEvent({ id: "lib-chatham-1", title: "Baby Storytime", iso: "2027-01-05T14:30:00Z", town: "Chatham", location: "Library of the Chathams" }),
+      makeEvent({ id: "lib-millburn-1", title: "Toddler Storytime", iso: "2027-01-05T14:45:00Z", town: "Millburn", location: "Millburn Free Public Library" }),
+      makeEvent({ id: "lib-bh-1", title: "Preschool Crafts", iso: "2027-01-05T15:00:00Z", town: "Berkeley Heights", location: "Berkeley Heights Public Library" }),
+      makeEvent({ id: "lib-summit-1", title: "Morning Bookworms", iso: "2027-01-05T15:15:00Z", town: "Summit", location: "Summit Free Public Library" }),
+      makeEvent({ id: "lib-fanwood-1", title: "Drop-in Play", iso: "2027-01-05T15:30:00Z", town: "Fanwood", location: "Fanwood Memorial Library" }),
+      makeEvent({ id: "westfield-concert", title: "Evening Jazz at St. Paul's", iso: "2027-01-06T00:00:00Z", town: "Westfield", location: "St. Paul's Episcopal Church", category: "Music" }),
+      makeEvent({ id: "garwood-rock", title: "Crossroads Live Band", iso: "2027-01-06T01:00:00Z", town: "Garwood", location: "Crossroads", category: "Music" }),
+    ];
+    const preview = pickDayPreview(day, 5);
+    expect(preview).toHaveLength(5);
+    expect(preview.map((e) => e.id)).toContain("westfield-concert");
+    expect(preview.map((e) => e.id)).toContain("garwood-rock");
+    // Preview stays in chronological order.
+    const times = preview.map((e) => e.date.toDate().getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 });
 

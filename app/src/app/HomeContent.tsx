@@ -7,7 +7,7 @@ import EventCard from "@/components/EventCard";
 import HighlightCard from "@/components/HighlightCard";
 import { FridaySignup } from "@/components/FridaySignup";
 import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
-import { orderDayEvents, pickHighlights } from "@/lib/events/feed-order";
+import { orderDayEvents, pickDayPreview, pickHighlights } from "@/lib/events/feed-order";
 import {
   addCalendarDays,
   easternDateKey,
@@ -19,9 +19,10 @@ import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
 import type { Event } from "@/lib/firestore";
 import HomeSearch from "@/components/search/HomeSearch";
+import TownMenu from "@/components/TownMenu";
 import {
-  agendaFilterOptions,
   matchesAgendaFilter,
+  splitAgendaFilterOptions,
   type AgendaFilterKey,
   type AgendaFilterOption,
 } from "@/lib/events/agenda-filters";
@@ -158,17 +159,27 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
   const [filter, setFilter] = useState<AgendaFilterKey>("all");
   const [openDays, setOpenDays] = useState<ReadonlySet<string>>(() => new Set());
 
-  const filterOptions = useMemo<AgendaFilterOption[]>(() => {
-    const options = agendaFilterOptions(fullWeekEvents);
-    if (filter !== "all" && !options.some((option) => option.key === filter)) {
-      const label = filter === "free"
-        ? "Free"
-        : filter === "kids"
-          ? "Family & Kids"
-          : filter.slice("town:".length);
-      return [...options, { key: filter, label }];
-    }
-    return options;
+  const { primaryFilters, moreTownOptions, selectedOverflowTown } = useMemo(() => {
+    const { primary, moreTowns } = splitAgendaFilterOptions(fullWeekEvents);
+    const activeTown = filter.startsWith("town:") ? filter.slice("town:".length) : null;
+    const isPrimary = filter === "all" || primary.some((option) => option.key === filter);
+    const inOverflow = Boolean(
+      activeTown && moreTowns.some((entry) => entry.town.toLowerCase() === activeTown.toLowerCase())
+    );
+    const nextPrimary: AgendaFilterOption[] = !isPrimary && !inOverflow
+      ? [
+          ...primary,
+          {
+            key: filter,
+            label: filter === "free" ? "Free" : filter === "kids" ? "Family & Kids" : activeTown ?? filter,
+          },
+        ]
+      : primary;
+    return {
+      primaryFilters: nextPrimary,
+      moreTownOptions: moreTowns.map(({ town, count }) => ({ value: town, label: town, count })),
+      selectedOverflowTown: inOverflow ? activeTown : null,
+    };
   }, [fullWeekEvents, filter]);
 
   const visibleGroups = useMemo(() => {
@@ -251,9 +262,32 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
         </div>
         <Link href="/events">Full calendar <span aria-hidden="true">→</span></Link>
       </div>
-      {filterOptions.length > 1 && <div className="category-filters" role="group" aria-label="Filter this week">
-        {filterOptions.map((option) => <button key={option.key} type="button" aria-pressed={filter === option.key} onClick={() => setFilter(option.key)}>{option.label}</button>)}
-      </div>}
+      {(primaryFilters.length > 1 || moreTownOptions.length > 0) && (
+        <div className="home-filter-row">
+          <div className="category-filters" role="group" aria-label="Filter this week">
+            {primaryFilters.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                aria-pressed={filter === option.key}
+                onClick={() => setFilter(option.key)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {moreTownOptions.length > 0 && (
+            <TownMenu
+              placeholder="More towns"
+              allLabel="All towns"
+              ariaLabel="More towns"
+              value={selectedOverflowTown}
+              options={moreTownOptions}
+              onChange={(town) => setFilter(town ? `town:${town}` : "all")}
+            />
+          )}
+        </div>
+      )}
       <WeatherBanner startKey={activeWeatherRange.startKey} endKey={activeWeatherRange.endKey} />
       {visibleGroups.length === 0 ? <div className="state-panel"><span className="state-panel__mark" aria-hidden="true">◇</span>
         <h3>{emptyFilterHeading(filter, timeScope)}</h3>
@@ -272,7 +306,11 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
         </div>
       </div>
       : <div className="agenda-groups">{visibleGroups.map(([date, dayEvents]) => {
-        const shown = openDays.has(date) ? dayEvents : dayEvents.slice(0, DAY_PREVIEW);
+        const shown = openDays.has(date)
+          ? dayEvents
+          : filter === "all"
+            ? pickDayPreview(dayEvents, DAY_PREVIEW)
+            : dayEvents.slice(0, DAY_PREVIEW);
         const hidden = dayEvents.length - shown.length;
         return <section key={date} className="agenda-day" aria-labelledby={`day-${date}`}>
           <h3 id={`day-${date}`}>{dateHeading(date)}</h3>
