@@ -279,6 +279,22 @@ describe("POST /api/event-search", () => {
     expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["show"]);
   });
 
+  it("keeps the no-model answer on the category asked for", async () => {
+    const response = await handleEventSearch(request({ query: "Free live music Friday night" }), {
+      repository: { async listPublishedEvents() {
+        return [
+          eventFixture({ id: "chess", title: "Chess Night", date: "2026-08-21T23:00:00.000Z" }),
+          eventFixture({ id: "concert", title: "Library Concert", date: "2026-08-21T23:30:00.000Z" }),
+        ];
+      } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["concert"]);
+  });
+
   it("lets a follow-up clear a saved preference", async () => {
     const preferences = { towns: ["Westfield"], driveMinutes: null, childAges: [], interests: [], indoorPreference: "either", budgetMax: null, personalizeFriday: false };
     const search = (body: Record<string, unknown>) => handleEventSearch(request({ ...body, preferences }), {
@@ -302,15 +318,16 @@ describe("POST /api/event-search", () => {
   it("rules out events whose stated facts break the request", async () => {
     const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
     const date = "2026-08-22T23:00:00.000Z";
-    await handleEventSearch(request({ query: "free for a 5 year old" }), {
+    await handleEventSearch(request({ query: "free drop-in for a 5 year old" }), {
       repository: { async listPublishedEvents() {
         return [
           eventFixture({ id: "adults", title: "Adults Night", date, minAge: 18 }),
           eventFixture({ id: "paid", title: "Paid Show", date, costAmount: 30, isFree: false }),
+          eventFixture({ id: "signup", title: "Signup Class", date, availability: "registration-required" }),
           eventFixture({ id: "unstated", title: "Puppet Show", date }),
         ];
       } },
-      parser: { async parse() { return { ...emptySearchIntent(), partyAges: [5], budget: { freeOnly: true, maxAmount: null } }; } },
+      parser: { async parse() { return { ...emptySearchIntent(), partyAges: [5], registration: "drop-in" as const, budget: { freeOnly: true, maxAmount: null } }; } },
       generate,
       now: NOW,
       skipRateLimit: true,
@@ -319,6 +336,7 @@ describe("POST /api/event-search", () => {
     expect(prompt).toContain("Puppet Show");
     expect(prompt).not.toContain("Adults Night");
     expect(prompt).not.toContain("Paid Show");
+    expect(prompt).not.toContain("Signup Class");
   });
 
   it("leaves out events that are already over and keeps date-only events for tonight", async () => {

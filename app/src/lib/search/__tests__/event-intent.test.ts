@@ -52,7 +52,7 @@ describe("deterministic event intent parsing", () => {
   });
 
   it("finds no subject in a sentence that only asks what is on", () => {
-    for (const query of ["what's going on tonight", "things to do this weekend", "anything fun happening tomorrow"]) {
+    for (const query of ["what's going on tonight", "things to do this weekend", "anything fun happening tomorrow", "Friday night", "What about Sunday?", "Only free things", "what's on this week"]) {
       expect(fallbackParseIntent({ query, now: NOW }).keywords, query).toEqual([]);
     }
   });
@@ -60,6 +60,20 @@ describe("deterministic event intent parsing", () => {
   it("tells next weekend from this one", () => {
     expect(fallbackParseIntent({ query: "next weekend", now: NOW }).dateWindow)
       .toEqual({ startDate: "2026-08-28", endDate: "2026-08-30" });
+  });
+
+  it("reads this week and next week as Monday-to-Sunday weeks", () => {
+    expect(fallbackParseIntent({ query: "what's on this week", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-19", endDate: "2026-08-23" });
+    expect(fallbackParseIntent({ query: "crafts next week", now: NOW }).dateWindow)
+      .toEqual({ startDate: "2026-08-24", endDate: "2026-08-30" });
+  });
+
+  it("does not read step-free or gluten-free as a price", () => {
+    for (const query of ["step-free concerts", "step free concerts", "gluten-free cooking"]) {
+      expect(fallbackParseIntent({ query, now: NOW }).budget, query).toBeNull();
+    }
+    expect(fallbackParseIntent({ query: "free concerts", now: NOW }).budget?.freeOnly).toBe(true);
   });
 
   it("treats prompt-injection-like text as search data", () => {

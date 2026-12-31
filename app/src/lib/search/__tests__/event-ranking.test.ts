@@ -51,7 +51,7 @@ describe("event retrieval and ranking", () => {
   });
 
   it("ranks reproducibly with stable tie breaking", () => {
-    const intent = fallbackParseIntent({ query: "music Friday night near Cranford", now: NOW });
+    const intent = fallbackParseIntent({ query: "jazz Friday night near Cranford", now: NOW });
     const exact = eventFixture({ id: "z-exact", title: "Friday Night Jazz Music", date: "2026-08-21T23:00:00.000Z", town: "Cranford", category: "Music" });
     const partialB = eventFixture({ id: "b", title: "Live Band", date: "2026-08-21T23:00:00.000Z", town: "Cranford", category: "Music" });
     const partialA = { ...partialB, id: "a" };

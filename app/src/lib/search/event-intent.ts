@@ -309,12 +309,15 @@ const STOP_WORDS = new Set([
   "my", "near", "of", "on", "or", "please", "something", "that", "the", "this",
   "to", "under", "want", "with", "within", "year", "years", "old",
   // Asking what is on, or when, names no subject.
-  "activities", "anything", "around", "fun", "going", "happening", "here", "ideas",
-  "local", "nearby", "next", "stuff", "things", "today", "tomorrow", "week",
-  "weekend", "what", "what's", "whats",
+  "about", "activities", "also", "anything", "are", "around", "best", "can", "else",
+  "fun", "going", "good", "great", "happening", "have", "here", "how", "ideas", "just",
+  "local", "looking", "maybe", "more", "nearby", "next", "night", "only", "our", "some",
+  "stuff", "there", "things", "today", "tomorrow", "week", "weekend", "what",
+  "what's", "whats", "where", "which", "you",
   // These are represented structurally above, never as literal event text.
   "indoor", "indoors", "outdoor", "outdoors", "inside", "outside", "morning",
-  "afternoon", "evening", "tonight", "free", "registration", "required",
+  "afternoon", "evening", "tonight", "free", "registration", "required", "drop-in",
+  "step-free", "wheelchair", "accessible",
   "minute", "minutes", "not", "westfield", "cranford", "scotch", "plains", "fanwood",
   "summit", "garwood", "mountainside",
 ]);
@@ -372,6 +375,12 @@ export function fallbackParseIntent(input: {
       startDate: today > window.startKey ? today : window.startKey,
       endDate: window.endKey,
     };
+  } else if (/\b(?:this|next) week\b/.test(lower)) {
+    const today = localDateString(now);
+    const sunday = nextWeekday(now, 0);
+    intent.dateWindow = /\bnext week\b/.test(lower)
+      ? { startDate: addLocalDays(sunday, 1), endDate: addLocalDays(sunday, 7) }
+      : { startDate: today, endDate: sunday };
   } else if (/\b(any day|whenever)\b/.test(lower)) {
     intent.dateWindow = null;
   } else if (/\b(sometime|one day|a day)\b/.test(lower)) {
@@ -404,7 +413,8 @@ export function fallbackParseIntent(input: {
   if (/\b(any time|whenever)\b/.test(lower)) intent.timeOfDay = [];
 
   const maxBudget = lower.match(/\b(?:under|less than|up to|max(?:imum)?)\s*\$\s?(\d+(?:\.\d{1,2})?)/);
-  if (/\bfree\b/.test(lower)) intent.budget = { freeOnly: true, maxAmount: 0 };
+  // "Step-free" and "gluten-free" say nothing about price.
+  if (/(?<!-|\bstep )\bfree\b/.test(lower)) intent.budget = { freeOnly: true, maxAmount: 0 };
   else if (maxBudget) intent.budget = { freeOnly: false, maxAmount: Number(maxBudget[1]) };
   else if (/\b(any budget|any price|price doesn't matter)\b/.test(lower)) intent.budget = null;
 

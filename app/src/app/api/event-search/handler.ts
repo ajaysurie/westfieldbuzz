@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   MAX_SEARCH_QUERY_LENGTH,
+  mentionsCategory,
   sanitizeSearchQuery,
   validateSearchIntent,
   type SearchIntent,
@@ -15,7 +16,7 @@ import {
   type SearchFactName,
 } from "@/lib/search/event-retrieval";
 import { hasEnded } from "@/lib/events/upcoming";
-import { rankEvents, type MatchContribution } from "@/lib/search/event-ranking";
+import { rankEvents, type RankedEvent } from "@/lib/search/event-ranking";
 import { explainMatch, resultLabel } from "@/lib/search/event-explanations";
 import type {
   EventSearchFailure,
@@ -38,7 +39,6 @@ import {
 } from "@/lib/server/search-rate-limit";
 
 const MAX_BODY_BYTES = 16_384;
-const SUBJECT_CONTRIBUTIONS = new Set<MatchContribution>(["category", "keyword-title", "keyword-description"]);
 
 interface SearchDependencies {
   repository?: EventRepository;
@@ -312,9 +312,20 @@ export async function handleEventSearch(
       })
     : null;
   // Without the model there is no judge of fit, so say so and keep only events
-  // that share a category or keyword with the request.
+  // on the subject: the category when one was recognized, else a keyword.
   if (needsJudgment && !modelMatch) fallbackUsed = true;
-  const hasSubject = intent.categories.length > 0 || intent.keywords.length > 0;
+  const onSubject = ({ event, contributions }: RankedEvent) => {
+    if (intent.categories.length) {
+      return intent.categories.some(
+        (category) => category === event.category || mentionsCategory(category, `${event.title} ${event.description}`)
+      );
+    }
+    return (
+      !intent.keywords.length ||
+      contributions.includes("keyword-title") ||
+      contributions.includes("keyword-description")
+    );
+  };
 
   const rankedItems = modelMatch
     ? modelMatch.matches.slice(0, 50).map((item, index) => ({
@@ -324,7 +335,7 @@ export async function handleEventSearch(
         reason: item.reason,
       }))
     : rankEvents(collapseSeries(eligible), intent, now)
-        .filter(({ contributions }) => !hasSubject || contributions.some((part) => SUBJECT_CONTRIBUTIONS.has(part)))
+        .filter(onSubject)
         .slice(0, 50)
         .map((item, index) => ({
           event: item.event,

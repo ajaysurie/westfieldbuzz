@@ -249,6 +249,7 @@ function statedFactsConflict(event: SearchableEvent, intent: SearchIntent): bool
   if (budget?.maxAmount != null && !budget.freeOnly && (event.costAmount ?? 0) > budget.maxAmount) return true;
   if (intent.environment && event.environment && event.environment !== intent.environment) return true;
   if (intent.registration && event.registration && event.registration !== intent.registration) return true;
+  if (intent.registration === "drop-in" && event.availability === "registration-required") return true;
   if (intent.maxDriveMinutes != null && (event.driveMinutes ?? 0) > intent.maxDriveMinutes) return true;
   if (
     intent.availability.length &&
