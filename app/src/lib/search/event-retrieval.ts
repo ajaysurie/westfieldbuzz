@@ -11,7 +11,7 @@ import {
   type TimeOfDay,
 } from "./event-intent";
 
-export const MAX_RETRIEVED_EVENTS = 250;
+export const MAX_RETRIEVED_EVENTS = 1500;
 export const DEFAULT_SEARCH_HORIZON_DAYS = 90;
 
 export type FactMatch = "known-match" | "known-mismatch" | "unknown";

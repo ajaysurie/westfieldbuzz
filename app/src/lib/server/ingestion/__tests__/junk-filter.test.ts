@@ -44,6 +44,8 @@ describe("default junk filter", () => {
       "CLOSE EARLY @ 12:45 - NEW YEAR'S EVE",
       "Library closes early",
       "Library closing at 1 PM",
+      "Closing at 1:00 pm",
+      "New Year's Eve – Closing at 6:00 PM",
       "VIRTUAL AUTHOR: Jeff Kinney",
       "Zoom class: Strength Training for Seniors",
       "Friends Fireside Book Club (Virtual)",

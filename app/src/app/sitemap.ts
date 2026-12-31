@@ -34,7 +34,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const now = new Date();
     const horizon = new Date(now);
     horizon.setUTCDate(horizon.getUTCDate() + DEFAULT_SEARCH_HORIZON_DAYS);
-    const events = await repository.listPublishedEvents({ from: now, to: horizon, limit: 1000 });
+    const events = await repository.listPublishedEvents({ from: now, to: horizon, limit: 3000 });
     const eventEntries: MetadataRoute.Sitemap = events.map((event) => ({
       url: eventPageUrl(event.id, BASE_URL),
       lastModified: new Date(event.lastVerifiedAt),
