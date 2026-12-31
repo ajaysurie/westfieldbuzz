@@ -4,6 +4,7 @@ import type {
   EventFreshness,
   EventStatus,
 } from "@/lib/events/types";
+import { startsAtEasternMidnight } from "@/lib/events/upcoming";
 import {
   SEARCH_TIME_ZONE,
   localDateString,
@@ -270,7 +271,13 @@ export function hardBoundsMatch(
   ) {
     return false;
   }
-  if (intent.timeOfDay.length && !matchesTimeOfDay(local.hour, intent.timeOfDay)) {
+  // A midnight start means the source gave only a date, so no part of the day
+  // rules it out.
+  if (
+    intent.timeOfDay.length &&
+    !startsAtEasternMidnight(new Date(event.date)) &&
+    !matchesTimeOfDay(local.hour, intent.timeOfDay)
+  ) {
     return false;
   }
   if (intent.towns.length && !intent.towns.some((town) => normalized(town) === normalized(event.town))) {

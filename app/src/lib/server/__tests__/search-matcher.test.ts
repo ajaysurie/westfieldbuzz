@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { matchEventsWithModel, selectPromptCandidates } from "../search-matcher";
+import { collapseSeries, matchEventsWithModel, selectPromptCandidates } from "../search-matcher";
+import { emptySearchIntent } from "@/lib/search/event-intent";
 import type { SearchableEvent } from "@/lib/search/event-retrieval";
 import type { GenerateJson } from "@/lib/server/ai";
 
@@ -69,6 +70,18 @@ describe("selectPromptCandidates", () => {
     expect(chosen.map((event) => event.id)).toContain("halloween-show");
   });
 
+  it("finds events that use the category's words under another label", () => {
+    const concert = { ...candidate("concert", "Concert: Rhonda Denet"), category: "Community" as const };
+    const chosen = selectPromptCandidates([...many.slice(0, 60), concert], { keywords: [], categories: ["Music"] }, 60);
+    expect(chosen.map((event) => event.id)).toContain("concert");
+  });
+
+  it("finds events by the words inside a keyword phrase", () => {
+    const watercolor = candidate("watercolor", "Art Class: Watercolor");
+    const chosen = selectPromptCandidates([...many.slice(0, 60), watercolor], { keywords: ["art classes"], categories: [] }, 60);
+    expect(chosen.map((event) => event.id)).toContain("watercolor");
+  });
+
   it("matches keywords only in text the model is shown", () => {
     const hidden = Array.from({ length: 60 }, (_, index) => ({
       ...candidate(`hidden${index}`, `Program ${index}`),
@@ -81,15 +94,24 @@ describe("selectPromptCandidates", () => {
   });
 });
 
+describe("collapseSeries", () => {
+  it("keeps the next date of a repeating program and separate towns apart", () => {
+    const first = candidate("first", "Yoga Storytime");
+    const repeat = { ...candidate("repeat", "Yoga Storytime"), date: "2026-09-26T23:00:00.000Z" };
+    const elsewhere = { ...candidate("elsewhere", "Yoga Storytime"), town: "Chatham" };
+    expect(collapseSeries([first, repeat, elsewhere]).map((event) => event.id)).toEqual(["first", "elsewhere"]);
+  });
+});
+
 describe("matchEventsWithModel", () => {
   it("unlinks a citation that spans a whole sentence instead of the event name", async () => {
     const generate = model({
-      matches: [{ eventId: "a", reason: "jazz" }],
+      matches: [{ eventId: "1", reason: "jazz" }],
       narrative: [
-        { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown.", eventId: "a" },
+        { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown.", eventId: "1" },
       ],
     });
-    const result = await matchEventsWithModel({ query: "q", candidates, generate });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(result?.narrative).toEqual([
       { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown." },
     ]);
@@ -97,59 +119,81 @@ describe("matchEventsWithModel", () => {
 
   it("asks for low reasoning so search stays fast", async () => {
     const generate = model({ matches: [], narrative: [] });
-    await matchEventsWithModel({ query: "q", candidates, generate });
+    await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(generate.mock.calls[0]![0]).toMatchObject({ reasoning: "low" });
   });
 
   it("returns grounded matches in model order with reasons", async () => {
     const generate = model({
       matches: [
-        { eventId: "b", reason: "weekend book sale fits browsing" },
-        { eventId: "a", reason: "evening jazz for a night out" },
+        { eventId: "2", reason: "weekend book sale fits browsing" },
+        { eventId: "1", reason: "evening jazz for a night out" },
       ],
-      narrative: [{ text: "The ", eventId: null }, { text: "book sale", eventId: "b" }, { text: " is the easy pick.", eventId: null }],
+      narrative: [{ text: "The ", eventId: null }, { text: "book sale", eventId: "2" }, { text: " is the easy pick.", eventId: null }],
     });
-    const result = await matchEventsWithModel({ query: "q", candidates, generate });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(result?.matches.map((m) => m.event.id)).toEqual(["b", "a"]);
     expect(result?.matches[0].reason).toContain("book sale");
     expect(result?.narrative?.[1]).toMatchObject({ eventId: "b" });
   });
 
-  it("rejects a payload citing an unknown event id", async () => {
+  it("treats an answer made only of unknown ids as a failure", async () => {
     const generate = model({ matches: [{ eventId: "zzz", reason: "invented" }], narrative: [] });
-    expect(await matchEventsWithModel({ query: "q", candidates, generate })).toBeNull();
+    expect(await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate })).toBeNull();
   });
 
-  it("rejects duplicate event ids", async () => {
+  it("keeps the good matches when one id is repeated or unknown", async () => {
     const generate = model({
       matches: [
-        { eventId: "a", reason: "one" },
-        { eventId: "a", reason: "two" },
+        { eventId: "1", reason: "one" },
+        { eventId: "1", reason: "two" },
+        { eventId: "99", reason: "invented" },
+        { eventId: "2", reason: "three" },
       ],
       narrative: [],
     });
-    expect(await matchEventsWithModel({ query: "q", candidates, generate })).toBeNull();
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
+    expect(result?.matches.map((match) => [match.event.id, match.reason])).toEqual([["a", "one"], ["b", "three"]]);
+  });
+
+  it("tells the model which unpriced listings are library programs", async () => {
+    const generate = model({ matches: [], narrative: [] });
+    const library = { ...candidate("lib", "Concert"), location: "Rotunda", sourceUrl: "https://summitlibrary.libcal.com/event/1" };
+    await matchEventsWithModel({ query: "free music", intent: emptySearchIntent(), candidates: [library, candidate("paid", "Orchestra")], generate });
+    const lines = generate.mock.calls[0]![0].prompt.split("\n").filter((line) => line.startsWith("id="));
+    expect(lines[0]).toContain("free (public library)");
+    expect(lines[1]).toContain("cost unknown");
+  });
+
+  it("tells the model what was understood earlier when the request is only a follow-up", async () => {
+    const generate = model({ matches: [], narrative: [] });
+    const intent = { ...emptySearchIntent(), categories: ["Music" as const], keywords: ["jazz"], partyAges: [5] };
+    await matchEventsWithModel({ query: "What about Saturday?", intent, candidates, generate });
+    const { prompt } = generate.mock.calls[0]![0];
+    expect(prompt).toContain("Subject: jazz");
+    expect(prompt).toContain("Kind of event: Music");
+    expect(prompt).toContain("Ages going: 5");
   });
 
   it("accepts an empty matches list as a real answer, with no narrative", async () => {
-    const result = await matchEventsWithModel({ query: "q", candidates, generate: model({ matches: [], narrative: [] }) });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate: model({ matches: [], narrative: [] }) });
     expect(result?.matches).toEqual([]);
     expect(result?.narrative).toBeNull();
   });
 
   it("returns null with no candidates, and when the model call fails", async () => {
     const failing = vi.fn<GenerateJson>(async () => { throw new Error("gateway down"); });
-    expect(await matchEventsWithModel({ query: "q", candidates: [], generate: failing })).toBeNull();
+    expect(await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates: [], generate: failing })).toBeNull();
     expect(failing).not.toHaveBeenCalled();
-    expect(await matchEventsWithModel({ query: "q", candidates, generate: failing })).toBeNull();
+    expect(await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate: failing })).toBeNull();
   });
 
   it("drops a narrative that cites an unmatched event but keeps matches", async () => {
     const generate = model({
-      matches: [{ eventId: "a", reason: "fits" }],
+      matches: [{ eventId: "1", reason: "fits" }],
       narrative: [{ text: "ghost event", eventId: "nope" }],
     });
-    const result = await matchEventsWithModel({ query: "q", candidates, generate });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(result?.matches).toHaveLength(1);
     expect(result?.narrative).toBeNull();
   });

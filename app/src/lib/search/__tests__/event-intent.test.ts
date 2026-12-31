@@ -6,6 +6,7 @@ import {
   intentChips as chipsForIntent,
   sanitizeSearchQuery,
   validateSearchIntent,
+  withoutIntentChip,
 } from "../event-intent";
 
 const NOW = new Date("2026-08-19T16:00:00.000Z");
@@ -67,6 +68,16 @@ describe("deterministic event intent parsing", () => {
     expect(validateSearchIntent(valid)).toEqual(valid);
     expect(validateSearchIntent({ ...valid, version: 2 })).toBeNull();
     expect(validateSearchIntent({ ...valid, partyAges: [-1] })).toBeNull();
+  });
+});
+
+describe("withoutIntentChip", () => {
+  it("drops the keywords a category stood for and keeps the rest", () => {
+    const intent = { ...emptySearchIntent(), categories: ["Music" as const], keywords: ["live music", "halloween"], towns: ["Rahway"] };
+    const next = withoutIntentChip(intent, "categories", "Music");
+    expect(next.categories).toEqual([]);
+    expect(next.keywords).toEqual(["halloween"]);
+    expect(next.towns).toEqual(["Rahway"]);
   });
 });
 

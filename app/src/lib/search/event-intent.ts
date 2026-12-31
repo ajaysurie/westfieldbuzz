@@ -287,9 +287,9 @@ function nextWeekday(now: Date, weekday: number): string {
 
 const CATEGORY_TERMS: Array<[EventCategory, RegExp]> = [
   ["Sports & Recreation", /\b(sports?|soccer|baseball|basketball|active|fitness)\b/i],
-  ["Family & Kids", /\b(kids?|children|child|family|toddler|teen|story\s*time)\b/i],
+  ["Family & Kids", /\b(kids?|children|child|family|toddlers?|teens?|story\s*time)\b/i],
   ["Arts & Culture", /\b(arts?|crafts?|museum|paint|clay|culture)\b/i],
-  ["Music", /\b(music|concert|band|jazz|singer|orchestra)\b/i],
+  ["Music", /\b(music|concerts?|bands?|jazz|singers?|orchestra)\b/i],
   ["Food & Drink", /\b(food|dinner|lunch|brunch|tasting|cooking)\b/i],
   ["Health & Wellness", /\b(health|wellness|yoga|meditation)\b/i],
   ["Entertainment", /\b(movie|film|theat(?:er|re)|show|comedy)\b/i],
@@ -298,8 +298,13 @@ const CATEGORY_TERMS: Array<[EventCategory, RegExp]> = [
   ["Community", /\b(community|volunteer|civic)\b/i],
 ];
 
+/** Whether text uses a category's own words, whatever category the source filed it under. */
+export function mentionsCategory(category: EventCategory, text: string): boolean {
+  return CATEGORY_TERMS.some(([name, terms]) => name === category && terms.test(text));
+}
+
 const STOP_WORDS = new Set([
-  "a", "actually", "after", "all", "an", "and", "any", "at", "be", "before",
+  "a", "actually", "after", "age", "all", "an", "and", "any", "at", "day", "distance", "price", "time", "town", "be", "before",
   "do", "event", "events", "find", "for", "from", "i", "in", "is", "it", "me",
   "my", "near", "of", "on", "or", "please", "something", "that", "the", "this",
   "to", "under", "want", "with", "within", "year", "years", "old",
@@ -397,7 +402,7 @@ export function fallbackParseIntent(input: {
   const maxBudget = lower.match(/\b(?:under|less than|up to|max(?:imum)?)\s*\$\s?(\d+(?:\.\d{1,2})?)/);
   if (/\bfree\b/.test(lower)) intent.budget = { freeOnly: true, maxAmount: 0 };
   else if (maxBudget) intent.budget = { freeOnly: false, maxAmount: Number(maxBudget[1]) };
-  else if (/\b(any budget|price doesn't matter)\b/.test(lower)) intent.budget = null;
+  else if (/\b(any budget|any price|price doesn't matter)\b/.test(lower)) intent.budget = null;
 
   if (/\b(no|without|doesn't need|does not need)\s+(?:advance\s+)?registration\b|\bdrop[- ]?in\b/.test(lower)) {
     intent.registration = "drop-in";
@@ -451,6 +456,7 @@ export function fallbackParseIntent(input: {
     new RegExp(`\\b${town.replace(" ", "\\s+")}\\b`, "i").test(query)
   );
   if (foundTowns.length) intent.towns = foundTowns;
+  else if (/\bany town\b/.test(lower)) intent.towns = [];
   if (/\bspringfield\b/.test(lower)) {
     intent.ambiguities.push({
       field: "town",
@@ -469,6 +475,27 @@ export function fallbackParseIntent(input: {
   );
   intent.keywords = isExplicitCorrection ? extractedKeywords : mergeUnique(intent.keywords, extractedKeywords);
   return intent;
+}
+
+/** The intent left after the reader taps ✕ on one chip from intentChips(). */
+export function withoutIntentChip(intent: SearchIntent, field: string, label: string): SearchIntent {
+  const next = structuredClone(intent);
+  if (field === "dateWindow") next.dateWindow = null;
+  if (field === "maxDriveMinutes") next.maxDriveMinutes = null;
+  if (field === "budget") next.budget = null;
+  if (field === "environment") next.environment = null;
+  if (field === "registration") next.registration = null;
+  if (field === "partyAges") next.partyAges = next.partyAges.filter((age) => `Age ${age}` !== label);
+  if (field === "towns") next.towns = next.towns.filter((town) => town !== label);
+  if (field === "categories") {
+    next.categories = next.categories.filter((category) => category !== label);
+    // Keywords have no chip, so "live music" left behind would keep the
+    // search on music after its chip is gone.
+    next.keywords = next.keywords.filter((keyword) => !mentionsCategory(label as EventCategory, keyword));
+  }
+  if (field === "timeOfDay") next.timeOfDay = next.timeOfDay.filter((part) => part.toLowerCase() !== label.toLowerCase());
+  if (field === "exclusions") next.exclusions.categories = next.exclusions.categories.filter((category) => `Not ${category}` !== label);
+  return next;
 }
 
 /** "2026-10-02" → "Fri, Oct 2". Dates are calendar days, so format at noon UTC. */

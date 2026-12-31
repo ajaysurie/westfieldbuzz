@@ -15,8 +15,34 @@ describe("event intent parser", () => {
     const call = generate.mock.calls[0]![0];
     expect(call.reasoning).toBe("none");
     expect(call.prompt).toContain("music");
-    expect(call.system).toContain(NOW.toISOString());
+    expect(call.system).toContain("Today is Wednesday 2026-08-19");
+    expect(call.system).toContain('"This weekend" is 2026-08-21 to 2026-08-23');
     expect(call.schema).toMatchObject({ type: "object", additionalProperties: false });
+  });
+
+  it("gives the model the Eastern date in the evening, when UTC is already tomorrow", async () => {
+    const generate = vi.fn<GenerateJson>(async () => emptySearchIntent());
+    await createIntentParser(generate).parse({ query: "tonight", priorIntent: null, now: new Date("2027-01-01T01:30:00.000Z") });
+    expect(generate.mock.calls[0]![0].system).toContain("Today is Thursday 2026-12-31 and the local time is 8:30 PM");
+  });
+
+  it("uses the deterministic dates when the model answers with a day already past", async () => {
+    const parser = createIntentParser(async () => ({
+      ...emptySearchIntent(),
+      dateWindow: { startDate: "2026-01-01", endDate: "2026-01-01" },
+    }));
+    const parsed = await parseIntentResilient({ query: "tonight", priorIntent: null, now: new Date("2027-01-01T01:30:00.000Z"), parser });
+    expect(parsed.intent.dateWindow).toEqual({ startDate: "2026-12-31", endDate: "2026-12-31" });
+  });
+
+  it("drops clarifying questions that offer nothing to choose", async () => {
+    const real = { field: "date" as const, message: "Which day?", options: ["Saturday", "Sunday"] };
+    const parser = createIntentParser(async () => ({
+      ...emptySearchIntent(),
+      ambiguities: [{ field: "town", message: "No town was specified.", options: [] }, real],
+    }));
+    const intent = await parser.parse({ query: "Saturday or Sunday", priorIntent: null, now: NOW });
+    expect(intent.ambiguities).toEqual([real]);
   });
 
   it("falls back on invalid model output", async () => {

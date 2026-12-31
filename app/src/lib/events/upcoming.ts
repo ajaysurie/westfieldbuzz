@@ -18,7 +18,7 @@ const EASTERN_CLOCK = new Intl.DateTimeFormat("en-US", {
 });
 
 /** Sources publish date-only listings as a midnight start with no end time. */
-function startsAtEasternMidnight(date: Date): boolean {
+export function startsAtEasternMidnight(date: Date): boolean {
   const parts = EASTERN_CLOCK.formatToParts(date);
   const value = (type: "hour" | "minute") => Number(parts.find((part) => part.type === type)?.value);
   return value("hour") === 0 && value("minute") === 0;
