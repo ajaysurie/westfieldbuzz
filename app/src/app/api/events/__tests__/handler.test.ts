@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handlePublicEvents } from "@/app/api/events/handler";
+import { handlePublicEvents, WINDOW_FETCH_LIMIT } from "@/app/api/events/handler";
 import type {
   EventRepository,
   SearchableEvent,
@@ -172,5 +172,7 @@ describe("GET /api/events", () => {
 
     expect(window.from.toISOString()).toBe("2026-09-19T00:00:00.000Z");
     expect(window.to.toISOString()).toBe("2026-09-21T23:59:59.999Z");
+    expect(window.limit).toBe(WINDOW_FETCH_LIMIT);
+    expect(WINDOW_FETCH_LIMIT).toBeGreaterThanOrEqual(3000);
   });
 });

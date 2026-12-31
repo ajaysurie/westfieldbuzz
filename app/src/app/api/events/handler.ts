@@ -12,8 +12,8 @@ const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
 // Town, category, and exact ET days filter in memory, so fetch the whole
 // window and apply the caller's limit afterward. MAX_WINDOW_DAYS keeps any
-// window far below the fetch cap (about 250 events at current volume).
-const WINDOW_FETCH_LIMIT = 1000;
+// window below the fetch cap (about 1,200 events across 90 days today).
+export const WINDOW_FETCH_LIMIT = 3000;
 export const MAX_WINDOW_DAYS = 92;
 
 export interface PublicEvent {

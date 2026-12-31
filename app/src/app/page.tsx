@@ -21,7 +21,7 @@ function homeWindow(now = new Date()) {
 export default async function Home() {
   const now = new Date();
   const range = homeWindow(now);
-  const events = (await getPublicEvents({ ...range, limit: 200 })).filter((event) => !hasEnded({
+  const events = (await getPublicEvents({ ...range, limit: 600 })).filter((event) => !hasEnded({
     date: event.date.toDate(),
     endDate: event.endDate?.toDate() ?? null,
   }, now));

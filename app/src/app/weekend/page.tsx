@@ -51,7 +51,7 @@ export default function WeekendPage() {
     try {
       const now = new Date();
       // Fetch through next weekend so Sunday evening rolls cleanly to next Fri–Sun.
-      const listed = await getPublicEvents({ from: initialWindow.from, to: nextWindow.to, limit: 160 });
+      const listed = await getPublicEvents({ from: initialWindow.from, to: nextWindow.to, limit: 400 });
       const upcoming = listed.filter((event) => !hasEnded({
         date: toDate(event),
         endDate: event.endDate?.toDate?.() ?? null,

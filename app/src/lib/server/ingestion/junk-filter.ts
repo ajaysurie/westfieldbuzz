@@ -42,6 +42,7 @@ export const DEFAULT_JUNK_TITLE_PATTERNS: string[] = [
   "\\brecess\\b",
   "^closed\\b(?![ -]caption)",
   "\\bclose(s|d)? early\\b",
+  "\\bclosing at\\b",
   "\\blibrary closing\\b",
   // Virtual-only programs. A watch party or a VR session is held in a room.
   "^\\s*(virtual|online|zoom)\\b(?!.*\\b(watch party|reality|in[- ]person|hybrid)\\b)",

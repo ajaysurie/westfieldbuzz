@@ -110,7 +110,7 @@ function EventsContent() {
           });
       setEvents(await getPublicEvents({
         ...range,
-        limit: view === "calendar" ? 160 : 200,
+        limit: 1000,
       }));
     } catch {
       setError(true);
