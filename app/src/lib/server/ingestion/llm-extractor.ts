@@ -3,6 +3,10 @@ import { mapCategory } from "./source-registry";
 import type { JSONSchema7 } from "ai";
 import { describeAiError, generateJson, type GenerateJson } from "../ai";
 import type { EventSourcePolicy, SourceObservation } from "./types";
+import { easternDateKey } from "../../events/weekend";
+import type { EventCategory } from "../../events/types";
+import { canonicalEventTitle, eventPageUrl } from "./duplicate-match";
+import { resolveLocalTown } from "./location-guard";
 
 /**
  * Tier 2 extraction: turn an unstructured local listings page (Patch, TAPinto,
@@ -73,7 +77,27 @@ function searchAngles(town: string): string[] {
     `events and shows at the Rialto Theatre in ${town} NJ`,
     `${town} Historical Society upcoming events and programs`,
     `${town} NJ events listed on TAPinto or Patch this month`,
+    // Categories no feed covers: Sports & Recreation, History, and Markets.
+    `5K races, Union County Parks events, and Trailside Nature & Science Center programs near ${town} NJ`,
+    `historic house programs near ${town} NJ, such as the Miller-Cory House Museum and Durand-Hedden House`,
+    `winter or spring farmers markets, makers markets, and night markets near ${town} NJ`,
   ];
+}
+
+/** Web search has no venue to take a category from, so the listing's own words decide. */
+const SEARCH_CATEGORIES: Array<[RegExp, EventCategory]> = [
+  [/\b(?:5k|10k|half marathon|fun run|turkey trot|road race)\b/i, "Sports & Recreation"],
+  [/\b(?:farmers?['’]?|makers?['’]?|night|flea|holiday|winter|artisan) markets?\b/i, "Markets"],
+  [/\b(?:historic(?:al)?|history|miller-cory|durand-hedden)\b/i, "History"],
+];
+
+function searchCategory(listing: string): EventCategory[] {
+  const match = SEARCH_CATEGORIES.find(([pattern]) => pattern.test(listing));
+  return match ? [match[1]] : [];
+}
+
+export function citesThisSite(url: string): boolean {
+  return URL.canParse(url) && /^(?:www\.)?westfieldbuzz\.com$/i.test(new URL(url).hostname);
 }
 
 function searchPrompt(angle: string, fromLocalDate: string, toLocalDate: string): string {
@@ -82,6 +106,7 @@ function searchPrompt(angle: string, fromLocalDate: string, toLocalDate: string)
     "Rules:",
     "- Report ONLY events you found in search results, with the date the source states. Never infer or invent an event, date, or URL.",
     "- eventUrl is REQUIRED: the absolute http(s) URL of the page that describes the event. An event you cannot cite must be omitted.",
+    "- Never cite westfieldbuzz.com. Cite the page of the venue, organizer, or publisher.",
     "- locationText must include the venue or street plus the town name.",
     "- Skip anything without an explicit date, and skip government/board meetings, school administration, and closures.",
   ].join("\n");
@@ -152,15 +177,20 @@ export async function extractEventsWithLlm(input: {
 
   const merged: LlmExtractionResult = { events: [], errors: [], warnings: [] };
   const seen = new Set<string>();
-  // Angles run concurrently: seven sequential grounded calls would crowd the
+  // Angles run concurrently: ten sequential grounded calls would crowd the
   // cron route's 60 second ceiling, and no angle depends on another.
   const settled = await Promise.all(prompts.map((userPrompt) => runPrompt(userPrompt)));
   for (const result of settled) {
     for (const event of result.events) {
-      const key = `${event.date.toISOString().slice(0, 10)}|${event.title.toLowerCase().trim()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.events.push(event);
+      const day = easternDateKey(event.date);
+      const page = eventPageUrl(event.sourceUrl);
+      const keys = [
+        `${day}|title|${canonicalEventTitle(event.title)}`,
+        ...(page ? [`${day}|page|${page}`] : []),
+      ];
+      const duplicate = keys.some((key) => seen.has(key));
+      keys.forEach((key) => seen.add(key));
+      if (!duplicate) merged.events.push(event);
     }
     merged.errors.push(...result.errors);
     merged.warnings.push(...result.warnings);
@@ -225,8 +255,16 @@ export function validateExtraction(
     const locationText = typeof item.locationText === "string" ? item.locationText.trim() : "";
     if (!locationText) { errors.push(`Dropped "${title}": no stated location`); continue; }
 
-    const eventUrl = typeof item.eventUrl === "string" && /^https?:\/\//i.test(item.eventUrl)
+    const statedUrl = typeof item.eventUrl === "string" && /^https?:\/\//i.test(item.eventUrl)
       ? item.eventUrl : undefined;
+    // This site is a copy of its sources, so citing it proves nothing and
+    // re-imports an event we already list.
+    const selfCited = statedUrl !== undefined && citesThisSite(statedUrl);
+    if (selfCited && source.type === "llm-search") {
+      warnings.push(`Dropped "${title}": cited westfieldbuzz.com`);
+      continue;
+    }
+    const eventUrl = selfCited ? undefined : statedUrl;
 
     events.push({
       title,
@@ -234,8 +272,13 @@ export function validateExtraction(
       date: start,
       endDate: end && !Number.isNaN(end.getTime()) ? end : null,
       location: locationText,
-      town: source.town,
-      category: mapCategory([title, locationText, source.name]),
+      town: resolveLocalTown(locationText) ?? source.town,
+      category: mapCategory([
+        title,
+        locationText,
+        ...(source.type === "llm-search" ? searchCategory(`${title} ${locationText}`) : []),
+        source.name,
+      ]),
       status: item.cancelled === true ? "cancelled" : "scheduled",
       availability: "unknown",
       sourceId: source.id,

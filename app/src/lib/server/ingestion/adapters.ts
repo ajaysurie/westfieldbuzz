@@ -5,6 +5,12 @@ import { normalizeWhitespace } from "../../events/normalize";
 import { parseSourceDateTime } from "./time";
 import { mapCategory } from "./source-registry";
 import { extractEventsWithLlm } from "./llm-extractor";
+import { canonicalIdentityText } from "./identity";
+import {
+  collapseConsecutiveSlots,
+  isRestrictedToNonHomeResidents,
+  isVirtualOnlyEvent,
+} from "./library-filters";
 import type {
   EventSourcePolicy,
   SourceFetchResult,
@@ -64,6 +70,9 @@ export function stripHtml(value: unknown): string {
   return normalizeWhitespace(
     decodeHtmlEntities(
       String(value ?? "")
+        // Script and style bodies are not page text. Left in, they filled the
+        // extractor's whole page budget on Wix, WordPress, and Squarespace.
+        .replace(/<!--[\s\S]*?-->|<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
         .replace(/<br\s*\/?>/gi, " ")
         .replace(/<\/p>/gi, " ")
         .replace(/<[^>]+>/g, " ")
@@ -148,6 +157,8 @@ function libCalCategories(event: UnknownRecord): string[] {
   return values.map(text).filter(Boolean);
 }
 
+const LIBCAL_NOT_A_PROGRAM = /closing|space rental|room reservation|non-library/i;
+
 /**
  * A LibCal event's own photo. Events without one fall back to the calendar's
  * shared template image (a /template/ path), which is the same picture on
@@ -184,11 +195,22 @@ export function parseLibCalPayload(
       continue;
     }
     if (!withinWindow(start, end, window)) continue;
-    const locationValue = record(event.location);
-    const location = humanVenue(locationValue.name ?? event.location, source.name);
+    const labels = [...array(event.categories_arr), ...array(event.audiences)].map(text);
+    if (labels.some((label) => LIBCAL_NOT_A_PROGRAM.test(label))) continue;
+    const statedLocation = text(event.location);
+    const description = stripHtml(event.description ?? event.shortdesc);
+    if (
+      isVirtualOnlyEvent({
+        title,
+        location: statedLocation,
+        onlineFlag: event.online_event === true,
+      }) ||
+      isRestrictedToNonHomeResidents(source, title, description)
+    ) continue;
+    const location = humanVenue(statedLocation, source.name);
     events.push({
       title,
-      description: stripHtml(event.description ?? event.shortdesc),
+      description,
       date: start,
       endDate: end,
       location,
@@ -210,7 +232,7 @@ export function parseLibCalPayload(
   }
 
   return {
-    events,
+    events: collapseConsecutiveSlots(events),
     errors,
     layoutValid: Array.isArray(data.events) || Array.isArray(data.results),
   };
@@ -340,6 +362,10 @@ export function parseMyLibraryRssPayload(
       ""
     );
     const description = stripHtml(descriptionWithoutDate);
+    if (
+      isVirtualOnlyEvent({ title, location: "" }) ||
+      isRestrictedToNonHomeResidents(source, title, description)
+    ) continue;
     const imageMatch = block.match(/<media:content\b[^>]*\burl=["']([^"']+)["']/i);
     const eventIdMatch = (link || guid).match(/[?&]id=(\d+)/i);
     const sourceEventId = eventIdMatch
@@ -363,7 +389,50 @@ export function parseMyLibraryRssPayload(
     });
   }
 
-  return { events, errors, layoutValid };
+  return { events: collapseConsecutiveSlots(events), errors, layoutValid };
+}
+
+/**
+ * node-ical places an all-day event at midnight in the machine's own time
+ * zone, which is 7 or 8 PM Eastern the evening before on the UTC server.
+ * Re-reads the calendar date in the source's time zone.
+ */
+function icalDate(value: Date, allDay: boolean, timeZone: string): Date {
+  if (!allDay || invalidDate(value)) return value;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return parseSourceDateTime(
+    `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`,
+    timeZone
+  );
+}
+
+/** Identity for feeds whose UIDs change on every request. */
+export function stableContentEventId(event: {
+  start: Date;
+  title: string;
+  location: string;
+}): string {
+  return `content:${event.start.toISOString()}:${canonicalIdentityText(event.title)}:${canonicalIdentityText(event.location)}`;
+}
+
+/**
+ * The public page for an iCal event. CivicPlus puts the feed's own relative
+ * address in URL and the real event link in the description.
+ */
+export function icalEventUrl(
+  source: Pick<EventSourcePolicy, "url" | "publicUrl">,
+  statedUrl: string,
+  description: string
+): string {
+  const url = statedUrl && URL.canParse(statedUrl, source.url)
+    ? new URL(statedUrl, source.url)
+    : null;
+  if (url && /^https?:$/.test(url.protocol) && !/\/iCalendar\.aspx$/i.test(url.pathname)) {
+    return URL.canParse(statedUrl) ? statedUrl : url.toString();
+  }
+  return description.match(/https?:\/\/[^\s<>"]+\/calendar\.aspx\?EID=\d+/i)?.[0]
+    ?? source.publicUrl
+    ?? source.url;
 }
 
 function icalInstances(event: VEvent, window: DateWindow) {
@@ -419,8 +488,12 @@ export function parseICalPayload(
         // whose DTSTART is the series origin rather than this occurrence.
         const startValue = instance.start ?? effectiveEvent.start;
         const endValue = instance.end ?? effectiveEvent.end;
-        const start = startValue ? new Date(startValue) : new Date(Number.NaN);
-        const end = endValue ? new Date(endValue) : null;
+        const allDay = effectiveEvent.datetype === "date";
+        const hostStart = startValue ? new Date(startValue) : new Date(Number.NaN);
+        const start = icalDate(hostStart, allDay, source.timezone);
+        const end = endValue
+          ? icalDate(new Date(endValue), allDay, source.timezone)
+          : null;
         const title = text(effectiveEvent.summary ?? instance.summary ?? event.summary);
         if (invalidDate(start)) {
           errors.push(`Invalid start date for ${title || "untitled iCal event"}`);
@@ -431,22 +504,32 @@ export function parseICalPayload(
           continue;
         }
         if (!withinWindow(start, end, window)) continue;
+        const description = text(effectiveEvent.description ?? event.description);
+        const location = humanVenue(effectiveEvent.location ?? event.location, source.name);
+        if (
+          source.group === "core-libraries" &&
+          (isVirtualOnlyEvent({ title, location }) ||
+            isRestrictedToNonHomeResidents(source, title, description))
+        ) continue;
         const baseId = text(event.uid) || key;
         const originalSlot = instance.isRecurring
           ? new Date(effectiveEvent.recurrenceid ?? instance.start)
           : null;
-        const sourceEventId = originalSlot
+        const uidEventId = originalSlot
           ? `${baseId}:${originalSlot.toISOString()}`
           : baseId;
-        const legacySourceEventId = instance.isRecurring
-          ? `${baseId}:${start.toISOString()}`
+        const sourceEventId = source.useStableContentId
+          ? stableContentEventId({ start, title, location })
+          : uidEventId;
+        const legacySourceEventId = instance.isRecurring && !source.useStableContentId
+          ? `${baseId}:${hostStart.toISOString()}`
           : null;
         events.push({
           title,
-          description: text(effectiveEvent.description ?? event.description),
+          description,
           date: start,
           endDate: end,
-          location: humanVenue(effectiveEvent.location ?? event.location, source.name),
+          location,
           town: source.town,
           category: mapCategory([
             ...(effectiveEvent.categories?.length
@@ -461,7 +544,7 @@ export function parseICalPayload(
           ...(legacySourceEventId && legacySourceEventId !== sourceEventId
             ? { sourceEventAliases: [legacySourceEventId] }
             : {}),
-          sourceUrl: text(effectiveEvent.url ?? event.url) || source.publicUrl || source.url,
+          sourceUrl: icalEventUrl(source, text(effectiveEvent.url ?? event.url), description),
         });
       }
     } catch (error) {
@@ -986,8 +1069,11 @@ export function parseEventbriteOrganizerPayload(
 }
 
 const DEFAULT_MAX_DETAIL_PAGES = 30;
-const DETAIL_CRAWL_DELAY_MS = 250;
+const DETAIL_CRAWL_CONCURRENCY = 4;
+const DETAIL_CRAWL_DELAY_MS = 100;
 const DETAIL_CRAWL_RETRY_MS = 1_000;
+/** Kept free at the end of a crawl so the events it found can be saved. */
+const DETAIL_CRAWL_SAVE_RESERVE_MS = 15_000;
 const DEFAULT_MAX_IG_POSTS = 12;
 const IG_POST_DELAY_MS = 400;
 const IG_GRID_SETTLE_MS = 1_500;
@@ -1157,6 +1243,10 @@ async function fetchInstagramProfileText(
   return { text: blocks.join("\n\n"), errors, warnings, bytes };
 }
 
+function isDeadlineError(error: unknown): boolean {
+  return /deadline/i.test(error instanceof Error ? error.message : String(error));
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -1216,7 +1306,8 @@ export async function fetchSourceEvents(input: {
     for (let page = 1; page <= 20; page++) {
       const url = new URL(source.url);
       url.searchParams.set("c", source.calendarId ?? "");
-      url.searchParams.set("date", window.fromLocalDate);
+      // A real date returns that one day. All zeros asks for everything upcoming.
+      url.searchParams.set("date", "0000-00-00");
       url.searchParams.set("perpage", "50");
       url.searchParams.set("page", String(page));
       const response = await fetchOne(source, url.toString(), fetchImpl, deadlineAt);
@@ -1229,13 +1320,17 @@ export async function fetchSourceEvents(input: {
       warnings.push(...(parsed.warnings ?? []));
       if (!parsed.layoutValid) errors.push("Expected LibCal events array was missing");
       const payloadRecord = record(payload);
-      const rawCount = array(payloadRecord.events ?? payloadRecord.results).length;
-      if (rawCount < 50) break;
+      const rawEvents = array(payloadRecord.events ?? payloadRecord.results);
+      if (rawEvents.length < 50) break;
+      // Results are in start order, so nothing past the window is worth paging to.
+      const last = record(rawEvents.at(-1));
+      if (parseSourceDateTime(last.startdt ?? last.start_date ?? last.start, source.timezone) > window.to) break;
       if (page === 20) errors.push("LibCal pagination exceeded 20 pages");
     }
     return finalize(
       source,
-      { events: all, errors, warnings, layoutValid: true },
+      // Again across pages: a run of slots can straddle a page break.
+      { events: collapseConsecutiveSlots(all), errors, warnings, layoutValid: true },
       bytes,
       fetchedUrl
     );
@@ -1428,40 +1523,62 @@ export async function fetchSourceEvents(input: {
       (source.expectedLayoutMarker
         ? index.text.includes(source.expectedLayoutMarker)
         : true) && links.length > 0;
-    let fetched = 0;
-    for (const link of links.slice(0, cap)) {
+    const targets = links.slice(0, cap);
+    const fetchDetail = async (link: string, stopAt?: Date) => {
       try {
-        // Detail crawls fan out tens of requests at one host; unpaced bursts
-        // trip rate limiters (SOPAC starts resetting connections around page
-        // 20). A short pause plus one retry keeps the crawl polite without a
-        // scheduler — the shared deadline still bounds the whole loop.
-        if (fetched > 0) await sleep(DETAIL_CRAWL_DELAY_MS);
-        let detail;
-        try {
-          detail = await fetchOne(source, link, fetchImpl, deadlineAt);
-        } catch {
-          await sleep(DETAIL_CRAWL_RETRY_MS);
-          detail = await fetchOne(source, link, fetchImpl, deadlineAt);
+        return await fetchOne(source, link, fetchImpl, stopAt);
+      } catch (error) {
+        if (isDeadlineError(error)) throw error;
+        await sleep(DETAIL_CRAWL_RETRY_MS);
+        return fetchOne(source, link, fetchImpl, stopAt);
+      }
+    };
+    const crawlStopAt = deadlineAt
+      && new Date(deadlineAt.getTime() - DETAIL_CRAWL_SAVE_RESERVE_MS);
+    let fetched = 0;
+    let truncatedBy: string | null = null;
+    // The first page goes alone, so a host that is too slow for the deadline
+    // gets one request rather than four. The rest go in small paced batches.
+    let next = 0;
+    while (next < targets.length && !truncatedBy) {
+      const first = next === 0;
+      if (!first) await sleep(DETAIL_CRAWL_DELAY_MS);
+      const batch = targets.slice(next, next + (first ? 1 : DETAIL_CRAWL_CONCURRENCY));
+      next += batch.length;
+      const details = await Promise.allSettled(
+        batch.map((link) => fetchDetail(link, first ? deadlineAt : crawlStopAt))
+      );
+      for (const [index, detail] of details.entries()) {
+        const link = batch[index];
+        if (detail.status === "rejected") {
+          const message = detail.reason instanceof Error
+            ? detail.reason.message
+            : String(detail.reason);
+          if (isDeadlineError(detail.reason)) truncatedBy = message;
+          else errors.push(`${link}: ${message}`);
+          continue;
         }
-        bytes += detail.bytes;
+        bytes += detail.value.bytes;
         fetched += 1;
-        const parsed = parseJsonLdPayload(source, detail.text, window);
+        const parsed = parseJsonLdPayload(source, detail.value.text, window);
         all.push(...parsed.events);
         errors.push(...parsed.errors);
         warnings.push(...(parsed.warnings ?? []));
         if (!parsed.layoutValid) {
           warnings.push(`${link}: no JSON-LD event found on detail page`);
         }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (/deadline/i.test(message)) {
-          warnings.push(
-            `Detail crawl truncated at ${fetched}/${links.length} pages: ${message}`
-          );
-          break;
-        }
-        errors.push(`${link}: ${message}`);
       }
+      // SOPAC's host drops connections once it sees too many requests. Each
+      // further page would then cost two full timeouts and prolong the block.
+      if (!first && !truncatedBy && next < targets.length
+        && details.every((detail) => detail.status === "rejected")) {
+        truncatedBy = "the host stopped answering";
+      }
+    }
+    if (truncatedBy) {
+      warnings.push(
+        `Detail crawl truncated at ${fetched}/${links.length} pages: ${truncatedBy}`
+      );
     }
     if (links.length > cap) {
       warnings.push(`Detail crawl capped at ${cap} of ${links.length} linked pages`);

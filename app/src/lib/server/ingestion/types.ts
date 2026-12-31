@@ -51,6 +51,9 @@ export interface EventSourcePolicy {
   anomalyFloorRatio?: number;
   freshnessThresholdHours: number;
   junkTitlePatterns?: string[];
+  /** iCal: the feed issues a new random UID for every event on every request,
+   * so events are keyed by start, title, and place instead. */
+  useStableContentId?: boolean;
 }
 
 export type SourceObservation = EventFacts<Date> & {

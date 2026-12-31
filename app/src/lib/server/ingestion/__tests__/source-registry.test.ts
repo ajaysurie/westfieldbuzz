@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_SOURCES, sourceById } from "../source-registry";
+import { EVENT_SOURCES, mapCategory, sourceById } from "../source-registry";
 
 describe("event source registry", () => {
   it("auto-approves additional first-party JSON-LD calendars", () => {
@@ -48,14 +48,12 @@ describe("event source registry", () => {
     const ids = [
       "ymca-westfield-llm",
       "ucnj-cultural-llm",
-      "fanwood-library-llm",
       "streetfairs-eventbrite",
       "cdc-theatre-llm",
       "wcp-theatre-llm",
       "vivid-stage-llm",
       "steeple-concerts-llm",
       "summit-film-society-llm",
-      "vacnj-llm",
     ];
     for (const id of ids) {
       const source = sourceById(id);
@@ -69,10 +67,6 @@ describe("event source registry", () => {
       town: "Westfield",
       allowedHosts: ["westfieldynj.org", "www.westfieldynj.org"],
     });
-    expect(sourceById("fanwood-library-llm")).toMatchObject({
-      type: "llm-extract",
-      group: "core-libraries",
-    });
     for (const id of ["streetfairs-eventbrite"]) {
       expect(sourceById(id)).toMatchObject({
         type: "eventbrite-organizer",
@@ -82,6 +76,49 @@ describe("event source registry", () => {
         expectedLayoutMarker: '"upcomingEvents"',
       });
     }
+  });
+
+  it("reads Fanwood library and the Visual Arts Center from structured feeds", () => {
+    expect(sourceById("fanwood-library-llm")).toBeUndefined();
+    expect(sourceById("vacnj-llm")).toBeUndefined();
+    expect(sourceById("fanwood-library-rss")).toMatchObject({
+      type: "mylibrary-rss", town: "Fanwood", group: "core-libraries",
+      url: "https://fanwoodlibrary.events.mylibrary.digital/rss", minimumExpectedEvents: 1,
+    });
+    expect(sourceById("vacnj-tribe")).toMatchObject({
+      type: "wordpress-tribe-json", town: "Summit", group: "nearby-venues", minimumExpectedEvents: 0,
+      url: "https://www.artcenternj.org/wp-json/tribe/events/v1/events",
+    });
+  });
+
+  it.each([
+    ["cranford-library-rss", "mylibrary-rss", "Cranford", "core-libraries", 1, "Community"],
+    ["millburn-libcal", "libcal", "Millburn", "core-libraries", 1, "Community"],
+    ["berkeley-heights-libcal", "libcal", "Berkeley Heights", "core-libraries", 1, "Community"],
+    ["chatham-library-ical", "ical", "Chatham", "core-libraries", 1, "Community"],
+    ["kean-stage-llm", "llm-extract", "Union", "nearby-venues", 0, "Entertainment"],
+    ["watchung-arts-llm", "llm-extract", "Watchung", "nearby-venues", 0, "Arts & Culture"],
+    ["summit-playhouse-llm", "llm-extract", "Summit", "nearby-venues", 0, "Entertainment"],
+    ["liberty-hall-tribe", "wordpress-tribe-json", "Union", "nearby-venues", 0, "History"],
+  ])("registers %s from the December 2026 coverage audit", (id, type, town, group, minimumExpectedEvents, category) => {
+    const source = sourceById(id)!;
+    expect(source).toMatchObject({ type, town, group, minimumExpectedEvents, autoApprove: true });
+    expect(source.allowedHosts).toContain(new URL(source.url).hostname);
+    expect(mapCategory([source.name])).toBe(category);
+  });
+
+  it("allows for Cranford library's 2.4 MB feed", () => {
+    expect(sourceById("cranford-library-rss")!.maxResponseBytes).toBeGreaterThan(4_000_000);
+  });
+
+  it("does not report an empty winter town calendar as a failure", () => {
+    expect(sourceById("westfield-gov-downtown")!.minimumExpectedEvents).toBe(0);
+    expect(sourceById("westfield-gov-municipal")!.minimumExpectedEvents).toBe(0);
+  });
+
+  it("uses every ID once, and https for every source", () => {
+    expect(new Set(EVENT_SOURCES.map((source) => source.id)).size).toBe(EVENT_SOURCES.length);
+    expect(EVENT_SOURCES.filter((source) => !source.url.startsWith("https://"))).toEqual([]);
   });
 
   it("registers verified Scotch Plains sources across libraries, venues, and township search", () => {

@@ -7,6 +7,9 @@ import {
 } from "firebase-admin/firestore";
 import { normalizeCategory, normalizeEventFacts } from "../../events/normalize";
 import type { EventDocument } from "../../events/types";
+import { easternMidnight, easternMidnightAfter } from "../../events/eastern-day";
+import { isWithinVerificationAge } from "../../events/freshness";
+import { isModelBacked, isSameListing } from "./duplicate-match";
 import {
   eventIdentityFingerprint,
   type EventIdentityFingerprint,
@@ -20,6 +23,9 @@ import type {
   ReconciliationAction,
   SourceObservation,
 } from "./types";
+
+/** Daily checks are one transaction each, and a library lists hundreds of events. */
+const OBSERVED_WRITE_CONCURRENCY = 8;
 
 function stableId(...parts: string[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex");
@@ -232,7 +238,7 @@ async function holdAffectedEvents(input: {
   })));
 }
 
-function sourceRecordId(sourceId: string, sourceEventId: string): string {
+export function sourceRecordId(sourceId: string, sourceEventId: string): string {
   return stableId(sourceId, sourceEventId);
 }
 
@@ -305,17 +311,17 @@ function revisionWriteData(input: {
   };
 }
 
-type CreateClaimResult =
-  | { status: "created"; eventId: string }
-  | {
-      status: "held";
-      reason:
-        | "possible-cross-source-duplicate"
-        | "fingerprint-registry-inconsistency"
-        | "existing-event-conflict";
-      matchingEventIds: string[];
-      matchingSourceIds: string[];
-    };
+interface HeldClaim {
+  status: "held";
+  reason:
+    | "possible-cross-source-duplicate"
+    | "fingerprint-registry-inconsistency"
+    | "existing-event-conflict";
+  matchingEventIds: string[];
+  matchingSourceIds: string[];
+}
+
+type CreateClaimResult = { status: "created"; eventId: string } | HeldClaim;
 
 async function existingFingerprintMatches(input: {
   db: Firestore;
@@ -334,6 +340,89 @@ async function existingFingerprintMatches(input: {
   };
 }
 
+/**
+ * Published events that describe the same happening in different words, which
+ * the exact fingerprint cannot see. An event the site no longer shows, because
+ * its source stopped confirming it, does not block its replacement.
+ */
+async function publishedLookalikes(input: {
+  db: Firestore;
+  source: EventSourcePolicy;
+  observation: SourceObservation;
+  checkedAt: Date;
+}): Promise<{ eventIds: string[]; sourceIds: string[] }> {
+  const { observation } = input;
+  const snapshot = await input.db
+    .collection("events")
+    .where("date", ">=", Timestamp.fromDate(easternMidnight(observation.date)))
+    .where("date", "<", Timestamp.fromDate(easternMidnightAfter(observation.date, 1)))
+    .get();
+  const matches = snapshot.docs.filter((document) => {
+    const data = document.data();
+    if (data.publicationStatus && data.publicationStatus !== "published") return false;
+    if (data.sourceId === input.source.id && !isModelBacked(input.source)) return false;
+    const event = existingEvent(document.id, data, observation.date);
+    if (event.freshnessStatus === "stale") return false;
+    if (data.lastVerifiedAt && !isWithinVerificationAge(event, input.checkedAt)) return false;
+    return isSameListing(observation, event);
+  });
+  return {
+    eventIds: matches.map((document) => document.id).sort(),
+    sourceIds: [...new Set(matches.map((document) => document.data().sourceId)
+      .filter((sourceId): sourceId is string => typeof sourceId === "string"))].sort(),
+  };
+}
+
+async function findPublishedDuplicate(input: {
+  db: Firestore;
+  source: EventSourcePolicy;
+  observation: SourceObservation;
+  identity: EventIdentityFingerprint;
+  checkedAt: Date;
+}): Promise<HeldClaim | null> {
+  const [exact, lookalikes] = await Promise.all([
+    existingFingerprintMatches({
+      db: input.db,
+      fingerprint: input.identity,
+      sourceId: input.source.id,
+    }),
+    publishedLookalikes(input),
+  ]);
+  const matches = exact.eventIds.length ? exact : lookalikes;
+  return matches.eventIds.length
+    ? {
+        status: "held",
+        reason: "possible-cross-source-duplicate",
+        matchingEventIds: matches.eventIds,
+        matchingSourceIds: matches.sourceIds,
+      }
+    : null;
+}
+
+/**
+ * A model can cite a new page for an event it already reported. Gives such an
+ * observation the existing record's ID, so the event is refreshed in place
+ * instead of being held as a copy while the original goes stale.
+ */
+function keepKnownEventIds(
+  source: EventSourcePolicy,
+  observations: SourceObservation[],
+  existing: ExistingSourceEvent[]
+): SourceObservation[] {
+  if (!isModelBacked(source)) return observations;
+  const known = new Set(existing.flatMap((event) =>
+    [event.sourceEventId, ...(event.sourceEventAliases ?? [])]));
+  const claimed = new Set(observations.map((observation) => observation.sourceEventId));
+  return observations.map((observation) => {
+    if (known.has(observation.sourceEventId)) return observation;
+    const match = existing.find((event) =>
+      event.sourceEventId && !claimed.has(event.sourceEventId) && isSameListing(observation, event));
+    if (!match) return observation;
+    claimed.add(match.sourceEventId);
+    return { ...observation, sourceEventId: match.sourceEventId };
+  });
+}
+
 async function claimCreate(input: {
   db: Firestore;
   source: EventSourcePolicy;
@@ -341,19 +430,14 @@ async function claimCreate(input: {
   checkedAt: Date;
 }): Promise<CreateClaimResult> {
   const identity = eventIdentityFingerprint(input.action.observation);
-  const legacyMatches = await existingFingerprintMatches({
+  const duplicate = await findPublishedDuplicate({
     db: input.db,
-    fingerprint: identity,
-    sourceId: input.source.id,
+    source: input.source,
+    observation: input.action.observation,
+    identity,
+    checkedAt: input.checkedAt,
   });
-  if (legacyMatches.eventIds.length) {
-    return {
-      status: "held",
-      reason: "possible-cross-source-duplicate",
-      matchingEventIds: legacyMatches.eventIds,
-      matchingSourceIds: legacyMatches.sourceIds,
-    };
-  }
+  if (duplicate) return duplicate;
 
   const eventId = stableId(input.source.id, input.action.observation.sourceEventId);
   const eventRef = input.db.collection("events").doc(eventId);
@@ -444,7 +528,7 @@ async function claimCreate(input: {
 
 type ObservedUpdateResult =
   | { status: "updated" }
-  | Exclude<CreateClaimResult, { status: "created" }>;
+  | HeldClaim;
 
 async function persistObservedUpdate(input: {
   db: Firestore;
@@ -637,21 +721,17 @@ async function inspectCreateClaim(input: {
   db: Firestore;
   source: EventSourcePolicy;
   action: CreateReconciliationAction;
-}): Promise<Exclude<CreateClaimResult, { status: "created" }> | null> {
+  checkedAt: Date;
+}): Promise<HeldClaim | null> {
   const identity = eventIdentityFingerprint(input.action.observation);
-  const legacyMatches = await existingFingerprintMatches({
+  const duplicate = await findPublishedDuplicate({
     db: input.db,
-    fingerprint: identity,
-    sourceId: input.source.id,
+    source: input.source,
+    observation: input.action.observation,
+    identity,
+    checkedAt: input.checkedAt,
   });
-  if (legacyMatches.eventIds.length) {
-    return {
-      status: "held",
-      reason: "possible-cross-source-duplicate",
-      matchingEventIds: legacyMatches.eventIds,
-      matchingSourceIds: legacyMatches.sourceIds,
-    };
-  }
+  if (duplicate) return duplicate;
   const registry = await input.db.collection("eventFingerprintRegistry").doc(identity.hash).get();
   if (!registry.exists) return null;
   const registryEventId = registry.data()?.eventId;
@@ -689,7 +769,7 @@ async function inspectObservedUpdate(input: {
   db: Firestore;
   source: EventSourcePolicy;
   action: ExistingObservedReconciliationAction;
-}): Promise<Exclude<CreateClaimResult, { status: "created" }> | null> {
+}): Promise<HeldClaim | null> {
   const identity = eventIdentityFingerprint(input.action.observation);
   const registry = await input.db.collection("eventFingerprintRegistry").doc(identity.hash).get();
   if (!registry.exists || registry.data()?.eventId === input.action.eventId) return null;
@@ -773,7 +853,7 @@ export async function reconcileSource(input: {
     to: input.to,
   });
   const plan = planReconciliation({
-    observations: input.observations,
+    observations: keepKnownEventIds(input.source, input.observations, existing),
     existing,
     checkedAt: input.checkedAt,
     complete:
@@ -787,15 +867,31 @@ export async function reconcileSource(input: {
   );
   const claimHolds: Array<{
     action: CreateReconciliationAction;
-    result: Exclude<CreateClaimResult, { status: "created" }>;
+    result: HeldClaim;
   }> = [];
   const observedActions = plan.actions.filter(
     (action): action is ExistingObservedReconciliationAction => action.type === "update" || action.type === "verify"
   );
   const observedHolds: Array<{
     action: ExistingObservedReconciliationAction;
-    result: Exclude<CreateClaimResult, { status: "created" }>;
+    result: HeldClaim;
   }> = [];
+
+  // Creates, updates, and verifies whose transaction succeeded.
+  const committed = new Set<ReconciliationAction>();
+  const holdAsCandidate = (
+    action: CreateReconciliationAction | ExistingObservedReconciliationAction,
+    result: HeldClaim
+  ) => writeCandidate({
+    db: input.db,
+    source: input.source,
+    observation: action.observation,
+    checkedAt: input.checkedAt,
+    reason: result.reason,
+    matchingEventIds: result.matchingEventIds,
+    matchingSourceIds: result.matchingSourceIds,
+    identity: eventIdentityFingerprint(action.observation),
+  });
 
   if (input.write) {
     for (const action of plan.actions) {
@@ -812,6 +908,28 @@ export async function reconcileSource(input: {
         identity: eventIdentityFingerprint(action.observation),
       });
     }
+    // Refreshing listed events comes first: one that misses its daily check is
+    // hidden, while a new event can wait for the next run.
+    for (let offset = 0; offset < observedActions.length; offset += OBSERVED_WRITE_CONCURRENCY) {
+      if (deadlineReached()) break;
+      await Promise.all(observedActions
+        .slice(offset, offset + OBSERVED_WRITE_CONCURRENCY)
+        .map(async (action) => {
+          const result = await persistObservedUpdate({
+            db: input.db,
+            source: input.source,
+            action,
+            checkedAt: input.checkedAt,
+          });
+          if (result.status === "updated") {
+            committed.add(action);
+            return;
+          }
+          observedHolds.push({ action, result });
+          // The matching event is someone else's good listing. It stays up.
+          await holdAsCandidate(action, result);
+        }));
+    }
     for (const action of createActions) {
       if (deadlineReached()) break;
       const result = await claimCreate({
@@ -820,45 +938,14 @@ export async function reconcileSource(input: {
         action,
         checkedAt: input.checkedAt,
       });
-      if (result.status === "created") continue;
+      if (result.status === "created") {
+        committed.add(action);
+        continue;
+      }
       claimHolds.push({ action, result });
-      const hold = await writeCandidate({
-        db: input.db,
-        source: input.source,
-        observation: action.observation,
-        checkedAt: input.checkedAt,
-        reason: result.reason,
-        matchingEventIds: result.matchingEventIds,
-        matchingSourceIds: result.matchingSourceIds,
-        identity: eventIdentityFingerprint(action.observation),
-      });
-      await holdAffectedEvents({
-        db: input.db,
-        eventIds: result.matchingEventIds,
-        hold,
-        checkedAt: input.checkedAt,
-      });
-    }
-    for (const action of observedActions) {
-      if (deadlineReached()) break;
-      const result = await persistObservedUpdate({
-        db: input.db,
-        source: input.source,
-        action,
-        checkedAt: input.checkedAt,
-      });
-      if (result.status === "updated") continue;
-      observedHolds.push({ action, result });
-      const hold = await writeCandidate({
-        db: input.db,
-        source: input.source,
-        observation: action.observation,
-        checkedAt: input.checkedAt,
-        reason: result.reason,
-        matchingEventIds: result.matchingEventIds,
-        matchingSourceIds: result.matchingSourceIds,
-        identity: eventIdentityFingerprint(action.observation),
-      });
+      const hold = await holdAsCandidate(action, result);
+      // A second source describing a listed event is no reason to hide it.
+      if (result.reason === "possible-cross-source-duplicate") continue;
       await holdAffectedEvents({
         db: input.db,
         eventIds: result.matchingEventIds,
@@ -883,6 +970,7 @@ export async function reconcileSource(input: {
         db: input.db,
         source: input.source,
         action,
+        checkedAt: input.checkedAt,
       });
       if (result) claimHolds.push({ action, result });
     }
@@ -897,31 +985,29 @@ export async function reconcileSource(input: {
   }
 
   const incomplete = deadlineReached();
+  const held = new Set<ReconciliationAction>(
+    [...claimHolds, ...observedHolds].map((hold) => hold.action)
+  );
+  // A dry run reports its forecast. A write run reports only what was saved.
+  const actions = plan.actions.filter((action) =>
+    !held.has(action)
+    && (!input.write || committed.has(action)
+      || (action.type !== "create" && action.type !== "update" && action.type !== "verify"))
+  );
+  const count = (type: ReconciliationAction["type"]) =>
+    actions.filter((action) => action.type === type).length;
   const result = {
     ...plan,
-    actions: plan.actions.filter((action) =>
-      !claimHolds.some((hold) => hold.action === action)
-      && !observedHolds.some((hold) => hold.action === action)
-    ),
-    created: plan.created - claimHolds.length,
-    updated: plan.updated - observedHolds.filter((entry) => entry.action.type === "update").length,
-    verified: plan.verified - observedHolds.filter((entry) => entry.action.type === "verify").length,
-    candidates: plan.safetyHeld + claimHolds.length + observedHolds.length,
+    actions,
+    created: count("create"),
+    updated: count("update"),
+    verified: count("verify"),
+    candidates: plan.safetyHeld + held.size,
     safetyHeld:
-      plan.safetyHeld > 0 || claimHolds.length > 0 || observedHolds.length > 0
+      plan.safetyHeld > 0 || held.size > 0
       || (input.complete && input.observations.length === 0 && existing.length > 0),
   };
   if (!incomplete) return result;
 
-  // Counts are committed progress, not a plan forecast. A caller can expose a
-  // 207 partial run without claiming writes that we deliberately skipped.
-  return incompleteResult({
-    ...result,
-    created: Math.min(result.created, createActions.length - claimHolds.length),
-    updated: Math.min(result.updated, observedActions.filter((action) => action.type === "update").length),
-    verified: Math.min(result.verified, observedActions.filter((action) => action.type === "verify").length),
-    missing: 0,
-    stale: 0,
-    safetyHeld: true,
-  });
+  return incompleteResult({ ...result, missing: 0, stale: 0, safetyHeld: true });
 }

@@ -4,7 +4,27 @@ import {
   checkLocation,
   distanceMiles,
   resolvePlace,
+  resolveLocalTown,
 } from "../location-guard";
+
+describe("resolveLocalTown", () => {
+  it.each([
+    ["Union County Performing Arts Center, 1601 Irving St, Rahway, NJ 07065", "Rahway"],
+    ["Hamilton Stage, 360 Hamilton St., Rahway, NJ", "Rahway"],
+    ["SOPAC, One SOPAC Way, South Orange", "South Orange"],
+    ["Fanwood-Scotch Plains YMCA, 1340 Martine Ave, Scotch Plains", "Scotch Plains"],
+    ["Town Green, Westfield NJ", "Westfield"],
+    ["Community Center, 29 Park Ave, Berkeley Heights, New Jersey", "Berkeley Heights"],
+    ["Salt Box Museum, 1350 Springfield Ave, New Providence", "New Providence"],
+    ["CDC Theatre 78 Westfield Ave Cranford", "Cranford"],
+    ["Watchung Arts Center", "Watchung"],
+  ])("%j is in %s", (location, town) => expect(resolveLocalTown(location)).toBe(town));
+
+  it.each([
+    "Community Room", "", "Main stage, Springfield Avenue", "Warinanco Park, Union County",
+    "Prudential Center, Newark, NJ", "Library, North Plainfield",
+  ])("%j names no local town", (location) => expect(resolveLocalTown(location)).toBeNull());
+});
 
 describe("distanceMiles", () => {
   it("is zero for the same point", () => {

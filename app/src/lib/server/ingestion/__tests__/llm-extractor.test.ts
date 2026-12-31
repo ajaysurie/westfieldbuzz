@@ -80,6 +80,24 @@ describe("validateExtraction", () => {
     expect(errors).toHaveLength(0);
   });
 
+  it("files an event under the town its location names", () => {
+    const townFor = (locationText: string) => validateExtraction(source, {
+      events: [{ title: "Concert", startIso: "2026-09-21T19:00:00", locationText }],
+    }, window).events[0].town;
+    expect(townFor("UCPAC, 1601 Irving Street, Rahway, NJ")).toBe("Rahway");
+    expect(townFor("Shady Rest, 820 Jerusalem Rd, Scotch Plains")).toBe("Scotch Plains");
+    expect(townFor("SOPAC, South Orange NJ")).toBe("South Orange");
+    expect(townFor("The Main Stage")).toBe("Westfield");
+  });
+
+  it("does not accept this site as a listed event's page", () => {
+    const { events } = validateExtraction(source, {
+      events: [{ title: "Crafts", startIso: "2026-09-21T10:00:00", locationText: "Library", eventUrl: "https://www.westfieldbuzz.com/events/1" }],
+    }, window);
+    expect(events[0].sourceUrl).toBe(source.publicUrl);
+    expect(events[0].sourceEventId).toContain("fallback:");
+  });
+
   it("marks a stated cancellation", () => {
     const { events } = validateExtraction(source, {
       events: [{ title: "Rained Out", startIso: "2026-09-21T10:00:00", locationText: "Town Green", cancelled: true }],
@@ -147,6 +165,69 @@ describe("llm-search mode", () => {
     expect(result.events.map((event) => event.title)).toEqual(["Westfield Street Fair & Craft Show"]);
     expect(result.events[0].sourceUrl).toBe("https://allevents.in/westfield-nj/street-fair");
     expect(result.errors.join(" ")).toContain("uncited");
+  });
+
+  const found = (title: string, eventUrl: string, extra: object = {}) =>
+    ({ title, eventUrl, startIso: "2026-10-03T19:00:00", locationText: "Town Green, Westfield", ...extra });
+  const search = async (...events: unknown[]) => extractEventsWithLlm({
+    source: { ...searchSource, searchQueries: ["one angle"] }, pageText: "", window, generate: answer({ events }),
+  });
+  const titles = async (...events: unknown[]) => (await search(...events)).events.map((event) => event.title);
+
+  it("drops a result that cites this site, without failing the run", async () => {
+    const result = await search(
+      found("Drop-in New Year Crafts", "https://westfieldbuzz.com/events/abc"),
+      found("Drop-in Crafts", "https://WWW.westfieldbuzz.com/weekend"),
+      found("Jazz Night", "https://example.com/jazz"),
+    );
+    expect(result.events.map((event) => event.title)).toEqual(["Jazz Night"]);
+    expect(result.errors).toEqual([]);
+    expect(result.warnings.join(" ")).toContain("cited westfieldbuzz.com");
+  });
+
+  it("merges one event reported with different titles or links", async () => {
+    expect(await titles(
+      found("Harvest Fair", "https://a.example/harvest"),
+      found("HARVEST FAIR!", "https://b.example/fair"),
+      found("Westfield Harvest Fair 2026", "http://www.a.example/harvest/?utm_source=x"),
+    )).toEqual(["Harvest Fair"]);
+  });
+
+  it("keeps different events that cite one listing page, and one title on two days", async () => {
+    expect(await titles(
+      found("Harvest Fair", "https://a.example/events"),
+      found("Jazz Night", "https://a.example/events"),
+      found("Harvest Fair", "https://a.example/events", { startIso: "2026-10-04T19:00:00" }),
+    )).toEqual(["Harvest Fair", "Jazz Night", "Harvest Fair"]);
+  });
+
+  it("uses the Eastern day, so an evening event is not split from its morning twin", async () => {
+    expect(await titles(
+      found("Harvest Fair", "https://a.example/1", { startIso: "2026-10-03T10:00:00" }),
+      found("Harvest Fair", "https://a.example/2", { startIso: "2026-10-03T21:00:00" }),
+    )).toEqual(["Harvest Fair"]);
+  });
+
+  it("files races, markets, and historic houses under their categories", async () => {
+    const result = await search(
+      found("Turkey Trot 5K", "https://a.example/5k"),
+      found("Winter Farmers' Market", "https://a.example/market"),
+      found("Hearth Cooking", "https://a.example/hearth", { locationText: "Miller-Cory House Museum, 614 Mountain Ave, Westfield" }),
+      found("Jazz Night", "https://a.example/jazz"),
+    );
+    expect(result.events.map((event) => event.category)).toEqual([
+      "Sports & Recreation", "Markets", "History", "Community",
+    ]);
+  });
+
+  it("searches for races, historic houses, and markets, in a bounded number of angles", async () => {
+    const generate = answer({ events: [] });
+    await extractEventsWithLlm({ source: searchSource, pageText: "", window, generate });
+    const prompts = generate.mock.calls.map(([call]) => call.prompt).join("\n");
+    for (const topic of ["5K races", "Trailside", "Miller-Cory", "Durand-Hedden", "night markets"]) {
+      expect(prompts).toContain(topic);
+    }
+    expect(generate.mock.calls.length).toBeLessThanOrEqual(10);
   });
 
   it("asks the model to search the web, once per angle", async () => {

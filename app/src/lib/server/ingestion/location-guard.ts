@@ -151,6 +151,33 @@ export function resolvePlace(
   return null;
 }
 
+const STREET_SUFFIX =
+  "(?:ave(?:nue)?|st(?:reet)?|r(?:oa)?d|blvd|boulevard|dr(?:ive)?|ln|lane|pl(?:ace)?|ct|court|ter(?:race)?|way|pike|tpke|turnpike|hwy|highway|pkwy|parkway|cir(?:cle)?)";
+
+/** Place words that do not name the town: "Springfield Ave", "Union County". */
+const NOT_THE_TOWN = new RegExp(
+  `\\b(?:${orderedKeys(BUILT_IN_PLACES).join("|")})\\s+${STREET_SUFFIX}\\b|\\bunion county\\b|\\bnorth plainfield\\b`,
+  "gi"
+);
+
+/**
+ * The local town a location names, in display case, or null when it names none.
+ *
+ * Reads the address from its end, because the town follows the venue and the
+ * street: "Westfield Community Players at Hamilton Stage, 360 Hamilton St.,
+ * Rahway, NJ" is in Rahway.
+ */
+export function resolveLocalTown(location: string): string | null {
+  const segments = (location ?? "").replace(NOT_THE_TOWN, " ").split(/[,;|\n]/).reverse();
+  for (const segment of segments) {
+    const place = resolvePlace(segment);
+    if (!place) continue;
+    if (distanceMiles(DEFAULT_ORIGIN, place.coordinates) > DEFAULT_RADIUS_MILES) return null;
+    return place.name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  }
+  return null;
+}
+
 export type LocationVerdict =
   | { status: "within"; miles: number; place: string }
   | { status: "too-far"; miles: number; place: string }
