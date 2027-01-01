@@ -139,7 +139,7 @@ function isPubliclyFresh(event: Event): boolean {
     && isWithinVerificationAge({ sourceId: event.sourceId, lastVerifiedAt: event.lastVerifiedAt?.toDate?.() });
 }
 
-export const MAX_PUBLIC_EVENT_LIMIT = 1000;
+export const MAX_PUBLIC_EVENT_LIMIT = 3000;
 
 export async function getEvents(category?: string): Promise<Event[]> {
   const eventsRef = collection(db, "events");

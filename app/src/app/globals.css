@@ -666,6 +666,35 @@ a {
   transition: border-color 160ms ease, background 160ms ease;
 }
 
+.agenda-day__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.agenda-day__weekly {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-light);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.agenda-day__weekly:hover { color: var(--accent); }
+.agenda-day__weekly svg { transition: transform 160ms ease; }
+.agenda-day__weekly[aria-expanded="true"] svg { transform: rotate(180deg); }
+.agenda-groups__later { justify-self: center; }
+.events-toolbar + .category-filters { margin-top: 18px; }
+
 .agenda-day__more:hover {
   border-color: rgba(27, 58, 92, 0.3);
   background: white;

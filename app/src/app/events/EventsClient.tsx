@@ -1,16 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import EventCalendar, { localDateKey, moveCalendarMonth } from "@/components/EventCalendar";
+import DayEvents from "@/components/DayEvents";
 import EventCard from "@/components/EventCard";
 import TownMenu from "@/components/TownMenu";
 import { getPublicEvents, type Event } from "@/lib/firestore";
 import { townOptions } from "@/lib/events/agenda-filters";
 import { EVENT_CATEGORIES, type EventCategory } from "@/lib/events/types";
-import { publicEventQueryRange } from "@/lib/events/query-range";
-import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { AGENDA_MAX_DAYS, AGENDA_STEP_DAYS, publicEventQueryRange } from "@/lib/events/query-range";
+import { detectWeeklyRecurrence, weeklyProgramIds } from "@/lib/events/recurrence";
 import { orderDayEvents } from "@/lib/events/feed-order";
 import { hasEnded } from "@/lib/events/upcoming";
 import {
@@ -23,7 +24,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useSavedEventIds } from "@/lib/personalization";
 
-type EventsView = "agenda" | "calendar";
+type EventsView = "agenda" | "calendar" | "weekly";
 
 function toDate(event: Event): Date {
   return event.date?.toDate
@@ -53,6 +54,19 @@ function weekdayOf(key: string): string {
   });
 }
 
+/** Monday is 0. */
+function weekdayIndex(date: Date): number {
+  return (new Date(`${easternDateKey(date)}T12:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+function easternMinutes(date: Date): number {
+  const [hour, minute] = date
+    .toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" })
+    .split(":")
+    .map(Number);
+  return hour * 60 + minute;
+}
+
 function monthFromParams(monthParam: string | null, dateParam: string | null) {
   const source = monthParam ?? dateParam?.slice(0, 7);
   if (source && /^\d{4}-\d{2}$/.test(source)) {
@@ -69,8 +83,9 @@ function EventsContent() {
   const weekendParam = searchParams.get("weekend");
   const weekendFridayKey = /^\d{4}-\d{2}-\d{2}$/.test(weekendParam ?? "") ? weekendParam : null;
   const isWeekendMode = weekendParam === "1" || Boolean(weekendFridayKey);
-  const view: EventsView = !isWeekendMode && searchParams.get("view") === "calendar" ? "calendar" : "agenda";
-  const selectedDate = !isWeekendMode && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("date") ?? "")
+  const viewParam = searchParams.get("view");
+  const view: EventsView = !isWeekendMode && (viewParam === "calendar" || viewParam === "weekly") ? viewParam : "agenda";
+  const selectedDate = !isWeekendMode && view !== "weekly" && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.get("date") ?? "")
     ? searchParams.get("date")
     : null;
   const categoryParam = searchParams.get("category");
@@ -84,6 +99,12 @@ function EventsContent() {
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [agendaDays, setAgendaDays] = useState(AGENDA_STEP_DAYS);
+  // "Show later events" adds to the list. Swapping the list for the loading
+  // panel would drop the reader back at the top of the page.
+  const extending = useRef(false);
+  const [loadingLater, setLoadingLater] = useState(false);
+  const latestLoad = useRef(0);
   const { user } = useAuth();
   const savedIds = useSavedEventIds(user?.uid);
 
@@ -98,30 +119,37 @@ function EventsContent() {
   }, [router, searchParams]);
 
   const loadEvents = useCallback(async () => {
-    setLoading(true);
+    if (extending.current) setLoadingLater(true);
+    else setLoading(true);
+    extending.current = false;
+    // A slow answer for a view the reader has left must not replace this one.
+    const load = ++latestLoad.current;
     setError(false);
     try {
       const range = weekendFridayKey
         ? (() => {
             const win = weekendWindowForFridayKey(weekendFridayKey);
-            return { from: win.from, to: win.to };
+            // The weekend after too, which shows what repeats weekly.
+            return { from: win.from, to: new Date(win.to.getTime() + 7 * 86_400_000) };
           })()
         : publicEventQueryRange({
             view,
             month: visibleMonth.month,
             year: visibleMonth.year,
             selectedDate,
+            agendaDays,
           });
-      setEvents(await getPublicEvents({
-        ...range,
-        limit: 1000,
-      }));
+      const listed = await getPublicEvents({ ...range, limit: 3000 });
+      if (load === latestLoad.current) setEvents(listed);
     } catch {
-      setError(true);
+      if (load === latestLoad.current) setError(true);
     } finally {
-      setLoading(false);
+      if (load === latestLoad.current) {
+        setLoading(false);
+        setLoadingLater(false);
+      }
     }
-  }, [selectedDate, view, visibleMonth.month, visibleMonth.year, weekendFridayKey]);
+  }, [agendaDays, selectedDate, view, visibleMonth.month, visibleMonth.year, weekendFridayKey]);
 
   useEffect(() => {
     void loadEvents();
@@ -149,10 +177,29 @@ function EventsContent() {
     );
   }, [publicEvents, weekendFridayKey]);
 
+  // All loaded events, past ones included: last week's storytime is what shows
+  // that today's repeats.
+  const programInputs = useMemo(() => events.map((event) => ({ ...event, date: toDate(event) })), [events]);
+  const recurrenceLabels = useMemo(() => detectWeeklyRecurrence(programInputs), [programInputs]);
+  const weeklyIds = useMemo(() => weeklyProgramIds(programInputs), [programInputs]);
+
+  /** Each weekly program once per weekday and start time, at its next date. */
+  const weeklyPrograms = useMemo(() => {
+    const seen = new Set<string>();
+    return publicEvents.filter((event) => {
+      if (!weeklyIds.has(event.id)) return false;
+      const start = toDate(event);
+      const key = [weekdayIndex(start), easternMinutes(start), event.title, event.location, event.town].join("|").toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [publicEvents, weeklyIds]);
+
   const categories = EVENT_CATEGORIES;
 
   const availableTowns = useMemo(() => {
-    const towns = townOptions(publicEvents).map(({ town, count }) => ({
+    const towns = townOptions(view === "weekly" ? weeklyPrograms : publicEvents).map(({ town, count }) => ({
       value: town,
       label: town,
       count,
@@ -161,7 +208,7 @@ function EventsContent() {
       return [...towns, { value: activeTown, label: activeTown, count: 0 }];
     }
     return towns;
-  }, [activeTown, publicEvents]);
+  }, [activeTown, publicEvents, view, weeklyPrograms]);
 
   const matchesTown = useCallback(
     (event: Event) => !activeTown || (event.town ?? "").trim().toLowerCase() === activeTown.toLowerCase(),
@@ -187,15 +234,22 @@ function EventsContent() {
     return true;
   }), [activeWeekend, isWeekendMode, selectedDate, townScopedEvents, view, visibleMonth.month, visibleMonth.year]);
 
-  const recurrenceLabels = useMemo(
-    () => detectWeeklyRecurrence(publicEvents.map((event) => ({
-      id: event.id,
-      title: event.title,
-      location: event.location,
-      date: toDate(event),
-    }))),
-    [publicEvents]
-  );
+  /** Weekly programs under their weekday, Monday first, in time order. */
+  const weeklyGroups = useMemo(() => {
+    const days = new Map<number, Event[]>();
+    for (const event of weeklyPrograms) {
+      if ((activeCategory && event.category !== activeCategory) || !matchesTown(event)) continue;
+      const weekday = weekdayIndex(toDate(event));
+      days.set(weekday, [...(days.get(weekday) ?? []), event]);
+    }
+    return [...days.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, programs]) => [
+        `${weekdayOf(easternDateKey(toDate(programs[0])))}s`,
+        [...programs].sort((a, b) => easternMinutes(toDate(a)) - easternMinutes(toDate(b))),
+      ] as const);
+  }, [activeCategory, matchesTown, weeklyPrograms]);
+  const weeklyCount = weeklyGroups.reduce((total, [, programs]) => total + programs.length, 0);
 
   const agendaGroups = useMemo(() => {
     const groups = new Map<string, Event[]>();
@@ -215,7 +269,8 @@ function EventsContent() {
   function setView(nextView: EventsView) {
     updateParams({
       view: nextView === "agenda" ? null : nextView,
-      ...(nextView === "calendar" ? { weekend: null } : {}),
+      ...(nextView === "agenda" ? {} : { weekend: null }),
+      ...(nextView === "weekly" || view === "weekly" ? { date: null, month: null } : {}),
     });
   }
 
@@ -252,6 +307,20 @@ function EventsContent() {
     updateParams({ weekend: "1", date: null, month: null, view: null });
   }
 
+  const laterButton = view === "agenda" && !selectedDate && !isWeekendMode && (loadingLater || agendaDays < AGENDA_MAX_DAYS) && (
+    <button
+      type="button"
+      className="agenda-day__more agenda-groups__later"
+      disabled={loadingLater}
+      onClick={() => {
+        extending.current = true;
+        setAgendaDays((days) => days + AGENDA_STEP_DAYS);
+      }}
+    >
+      {loadingLater ? "Loading…" : "Show later events"}
+    </button>
+  );
+
   const hasFilters = Boolean(activeCategory || activeTown || selectedDate || isWeekendMode);
 
   const resultsHeadingBase = isWeekendMode
@@ -262,7 +331,9 @@ function EventsContent() {
       ? readableDate(selectedDate)
       : view === "calendar"
         ? "This month"
-        : "Upcoming events";
+        : view === "weekly"
+          ? "Weekly programs"
+          : "Upcoming events";
   const resultsHeading = activeTown ? `${resultsHeadingBase} · ${activeTown}` : resultsHeadingBase;
 
   return (
@@ -287,6 +358,9 @@ function EventsContent() {
             <button type="button" onClick={() => setView("calendar")} aria-pressed={view === "calendar"}>
               Calendar
             </button>
+            <button type="button" onClick={() => setView("weekly")} aria-pressed={view === "weekly"}>
+              Weekly
+            </button>
           </div>
           <div className="events-toolbar__controls">
             {!loading && availableTowns.length > 1 && (
@@ -300,7 +374,7 @@ function EventsContent() {
                 onChange={(town) => updateParams({ town })}
               />
             )}
-            <div className="date-nav">
+            {view !== "weekly" && <div className="date-nav">
               <button
                 type="button"
                 onClick={() => moveFocus(-1)}
@@ -317,11 +391,11 @@ function EventsContent() {
               >
                 →
               </button>
-            </div>
+            </div>}
           </div>
         </section>
 
-        <section className="week-strip" aria-label="Next seven days">
+        {view !== "weekly" && <section className="week-strip" aria-label="Next seven days">
           {weekDays.map((day) => {
             const key = localDateKey(day);
             const isSelected = selectedDate === key;
@@ -340,7 +414,7 @@ function EventsContent() {
               </button>
             );
           })}
-        </section>
+        </section>}
 
         {!loading && categories.length > 0 && (
           <section className="category-filters" aria-label="Filter by category">
@@ -372,7 +446,9 @@ function EventsContent() {
         <section className="events-results" aria-labelledby="events-results-heading">
           <div className="events-results__heading">
             <h2 id="events-results-heading">{resultsHeading}</h2>
-            {!loading && !error && <span>{filteredEvents.length} shown</span>}
+            {!loading && !error && <span>{view === "weekly"
+              ? `${weeklyCount} program${weeklyCount === 1 ? "" : "s"}`
+              : `${filteredEvents.length} event${filteredEvents.length === 1 ? "" : "s"}`}</span>}
           </div>
 
           {loading ? (
@@ -392,8 +468,22 @@ function EventsContent() {
               <span className="state-panel__mark" aria-hidden="true">◇</span>
               <h3>Nothing listed yet</h3>
               <p>Events usually show up a few weeks ahead. Check back soon.</p>
+              {laterButton && <div className="state-panel__actions">{laterButton}</div>}
             </div>
-          ) : filteredEvents.length === 0 ? (
+          ) : view === "weekly" && weeklyCount > 0 ? (
+            <div className="agenda-groups">
+              {weeklyGroups.map(([weekday, programs]) => (
+                <section key={weekday} className="agenda-day" aria-labelledby={`weekly-${weekday}`}>
+                  <h3 id={`weekly-${weekday}`}>{weekday}</h3>
+                  <div className="agenda-day__events">
+                    {programs.map((event) => (
+                      <EventCard key={event.id} event={event} saved={savedIds.has(event.id)} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ) : filteredEvents.length === 0 || view === "weekly" ? (
             <div className="state-panel">
               <span className="state-panel__mark" aria-hidden="true">◇</span>
               <h3>
@@ -411,6 +501,8 @@ function EventsContent() {
                             ? `No ${activeCategory} listings on ${readableDate(selectedDate)}`
                             : selectedDate
                               ? `No events on ${readableDate(selectedDate)}`
+                              : view === "weekly"
+                                ? `No weekly ${activeCategory ? `${activeCategory} ` : ""}programs${activeTown ? ` in ${activeTown}` : ""}`
                               : activeTown && activeCategory
                                 ? `No ${activeCategory} listings in ${activeTown}`
                                 : activeTown
@@ -429,8 +521,9 @@ function EventsContent() {
                       : "Try a different day or clear the filters."}
               </p>
               <div className="state-panel__actions">
+                {laterButton}
                 {activeTown && (
-                  <button type="button" onClick={() => updateParams({ town: null })}>
+                  <button type="button" className={laterButton ? "state-panel__secondary" : undefined} onClick={() => updateParams({ town: null })}>
                     Show all towns
                   </button>
                 )}
@@ -447,7 +540,7 @@ function EventsContent() {
                 {hasFilters && (
                   <button
                     type="button"
-                    className={(activeTown || ((selectedDate || isWeekendMode) && activeCategory)) ? "state-panel__secondary" : undefined}
+                    className={(laterButton || activeTown || ((selectedDate || isWeekendMode) && activeCategory)) ? "state-panel__secondary" : undefined}
                     onClick={() => updateParams({ category: null, town: null, date: null, weekend: null })}
                   >
                     Clear filters
@@ -460,13 +553,10 @@ function EventsContent() {
               {agendaGroups.map(([date, dayEvents]) => (
                 <section key={date} className={`agenda-day${selectedDate ? " agenda-day--single" : ""}`} aria-labelledby={selectedDate ? "events-results-heading" : `events-day-${date}`}>
                   {!selectedDate && <h3 id={`events-day-${date}`}>{readableDate(date)}</h3>}
-                  <div className="agenda-day__events">
-                    {dayEvents.map((event) => (
-                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />
-                    ))}
-                  </div>
+                  <DayEvents events={dayEvents} weeklyIds={weeklyIds} recurrenceLabels={recurrenceLabels} savedIds={savedIds} />
                 </section>
               ))}
+              {laterButton}
             </div>
           )}
         </section>

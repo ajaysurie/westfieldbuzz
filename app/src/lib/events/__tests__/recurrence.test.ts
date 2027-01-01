@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectWeeklyRecurrence } from "../recurrence";
+import { detectWeeklyRecurrence, weeklyProgramIds } from "../recurrence";
 
 function storytime(id: string, iso: string) {
   return {
@@ -78,5 +78,32 @@ describe("detectWeeklyRecurrence", () => {
     ]);
     expect(labels.get("a")).toBe("Every Tuesday");
     expect(labels.get("c")).toBe("Every Thursday");
+  });
+
+  it("does not call a monthly book club weekly, but allows a skipped week", () => {
+    const monthly = ["2027-01-04", "2027-02-01", "2027-03-01"].map((day) => storytime(day, `${day}T15:30:00Z`));
+    expect(detectWeeklyRecurrence(monthly).size).toBe(0);
+    const skipped = ["2027-01-05", "2027-01-12", "2027-01-26"].map((day) => storytime(day, `${day}T15:30:00Z`));
+    expect(detectWeeklyRecurrence(skipped).get("2027-01-26")).toBe("Every Tuesday");
+  });
+});
+
+describe("weeklyProgramIds", () => {
+  const program = (id: string, day: string, overrides = {}) => ({
+    ...storytime(id, `${day}T15:30:00Z`), description: "Stories and songs.", sourceUrl: "https://events.wmlnj.org/event/1", ...overrides,
+  });
+
+  it("finds weekly library programs", () => {
+    expect([...weeklyProgramIds([program("a", "2027-01-05"), program("b", "2027-01-12"), program("once", "2027-01-06", { title: "Author Talk" })])])
+      .toEqual(["a", "b"]);
+  });
+
+  it("leaves out a movie series with a new film each week, and a play's second weekend", () => {
+    expect(weeklyProgramIds([
+      program("dog-man", "2027-01-05", { title: "Movie Night", description: "Tonight: Dog Man" }),
+      program("mario", "2027-01-12", { title: "Movie Night", description: "Tonight: Super Mario" }),
+      program("play-1", "2027-01-09", { title: "Arcadia", location: "Westfield Community Players", sourceUrl: "https://ludus.com" }),
+      program("play-2", "2027-01-16", { title: "Arcadia", location: "Westfield Community Players", sourceUrl: "https://ludus.com" }),
+    ]).size).toBe(0);
   });
 });
