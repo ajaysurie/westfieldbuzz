@@ -111,7 +111,7 @@ describe("POST /api/event-search", () => {
       eventFixture({ id: "jazz", title: "Jazz Night", date: "2026-08-22T23:00:00.000Z", category: "Music", town: "Cranford" }),
     ]);
     const repository: EventRepository = { listPublishedEvents };
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], reasons: [], narrative: [] }));
 
     const response = await handleEventSearch(request({ mode: "structured", intent }), {
       repository,
@@ -197,7 +197,7 @@ describe("POST /api/event-search", () => {
     const events = Array.from({ length: MAX_CANDIDATES_IN_PROMPT + 15 }, (_, index) =>
       eventFixture({ id: `e${index}`, title: `Program ${index}`, date: new Date(Date.UTC(2026, 7, 20 + (index % 20), 16)).toISOString() })
     );
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "1", reason: "fits" }], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: ["1"], reasons: [{ eventId: "1", reason: "fits" }], narrative: [] }));
     const response = await handleEventSearch(request({ query: "programs" }), {
       repository: { async listPublishedEvents() { return events; } },
       parser: { async parse() { return emptySearchIntent(); } },
@@ -211,7 +211,7 @@ describe("POST /api/event-search", () => {
   });
 
   it("matches a removed chip's remaining filters with the model", async () => {
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [{ eventId: "2", reason: "storytime" }], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: ["2"], reasons: [{ eventId: "2", reason: "storytime" }], narrative: [] }));
     const intent = { ...emptySearchIntent(), keywords: ["storytime"] };
     const response = await handleEventSearch(request({ mode: "structured", intent }), {
       repository: { async listPublishedEvents() {
@@ -230,7 +230,7 @@ describe("POST /api/event-search", () => {
   });
 
   it("lists everything in range, without the model, once no subject is left", async () => {
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], reasons: [], narrative: [] }));
     const response = await handleEventSearch(request({ mode: "structured", intent: { ...emptySearchIntent(), towns: ["Rahway"] } }), {
       repository: { async listPublishedEvents() {
         return [
@@ -318,7 +318,7 @@ describe("POST /api/event-search", () => {
         return [eventFixture({ id: "cranford", title: "Cranford Concert", date: "2026-08-22T23:00:00.000Z", town: "Cranford" })];
       } },
       parser: { async parse() { return emptySearchIntent(); } },
-      generate: async () => ({ matches: [{ eventId: "1", reason: "concert" }], narrative: [] }),
+      generate: async () => ({ matches: ["1"], reasons: [{ eventId: "1", reason: "concert" }], narrative: [] }),
       now: NOW,
       skipRateLimit: true,
     }).then((response) => response.json());
@@ -332,7 +332,7 @@ describe("POST /api/event-search", () => {
   });
 
   it("rules out events whose stated facts break the request", async () => {
-    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], narrative: [] }));
+    const generate = vi.fn<GenerateJson>(async () => ({ matches: [], reasons: [], narrative: [] }));
     const date = "2026-08-22T23:00:00.000Z";
     await handleEventSearch(request({ query: "free drop-in for a 5 year old" }), {
       repository: { async listPublishedEvents() {

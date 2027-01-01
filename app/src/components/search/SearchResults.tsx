@@ -92,7 +92,7 @@ function ResultCard({ event, reason }: { event: SearchableEvent; reason: string 
       <div className="search-card__body">
         <div className="search-card__title">{event.title}</div>
         <div className="search-card__meta">{metaParts.join(" · ")}</div>
-        <p className="search-card__reason">{reason}</p>
+        {reason ? <p className="search-card__reason">{reason}</p> : null}
       </div>
     </Link>
   );

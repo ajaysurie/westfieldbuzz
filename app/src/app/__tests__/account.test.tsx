@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { act, render, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, render, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 const mockPush = vi.fn();
 
@@ -20,7 +20,9 @@ vi.mock("@/components/AuthGate", () => ({
 }));
 
 import AccountPage from "../account/page";
-import { getPreferences, type HouseholdPreferences } from "@/lib/personalization";
+import { getPreferences, getSavedSearches, type HouseholdPreferences } from "@/lib/personalization";
+import { consumeSavedSearchHandoff } from "@/components/search/HomeSearch";
+import { emptySearchIntent } from "@/lib/search/event-intent";
 
 const DEFAULT_PREFERENCES: HouseholdPreferences = {
   towns: ["Westfield"],
@@ -155,5 +157,16 @@ describe("AccountPage — preferences", () => {
     expect(screen.getByLabelText("Children's ages, separated by commas")).toHaveValue("7");
     expect(getPreferences).toHaveBeenNthCalledWith(1, "u1");
     expect(getPreferences).toHaveBeenNthCalledWith(2, "u2");
+  });
+});
+
+describe("AccountPage — saved searches", () => {
+  it("reopens a saved search with its filters, not only its label", async () => {
+    const intent = { ...emptySearchIntent(), keywords: ["halloween"] };
+    vi.mocked(getSavedSearches).mockResolvedValueOnce([{ id: "s1", label: "Saved event search", intent }]);
+    render(<AccountPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Saved event search" }));
+    expect(mockPush).toHaveBeenCalledWith("/search");
+    expect(consumeSavedSearchHandoff()).toEqual({ label: "Saved event search", intent });
   });
 });
