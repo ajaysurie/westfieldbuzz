@@ -12,7 +12,9 @@ import {
   type TimeOfDay,
 } from "./event-intent";
 
-export const MAX_RETRIEVED_EVENTS = 1500;
+/** Guards runaway reads only. Results come in date order, so a cap below the
+ * 90-day total (about 1,600 events) hides the latest weeks from search. */
+export const MAX_RETRIEVED_EVENTS = 3000;
 export const DEFAULT_SEARCH_HORIZON_DAYS = 90;
 
 export type FactMatch = "known-match" | "known-mismatch" | "unknown";
