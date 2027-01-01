@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchExperience from "../SearchExperience";
+import { storeSavedSearchHandoff } from "../HomeSearch";
 import type { SearchIntent } from "@/lib/search/event-intent";
 import type { EventSearchSuccess } from "@/lib/search/search-contract";
 
@@ -271,5 +272,16 @@ describe("SearchExperience", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))).toMatchObject({ query: "Any day", intent: { keywords: ["live music Friday"] } });
     expect(screen.getByLabelText("Describe the event you want")).toHaveValue("live music Friday");
+  });
+
+  it("runs a saved search from its stored filters", async () => {
+    const intent = intentWith({ keywords: ["halloween"] });
+    storeSavedSearchHandoff({ label: "Saved event search", intent });
+    vi.spyOn(global, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ ...successPayload(""), intent }), { status: 200 })
+    );
+    render(<SearchExperience />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ mode: "structured", intent });
   });
 });

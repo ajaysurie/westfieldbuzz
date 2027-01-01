@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { validateSearchIntent, type SearchIntent } from "@/lib/search/event-intent";
 
 const HANDOFF_KEY = "westfieldbuzz:search-handoff";
+const SAVED_HANDOFF_KEY = "westfieldbuzz:saved-search-handoff";
 
 export function storeSearchHandoff(query: string): void {
   const value = query.trim().slice(0, 400);
@@ -14,6 +16,24 @@ export function consumeSearchHandoff(): string {
   const value = window.sessionStorage.getItem(HANDOFF_KEY) ?? "";
   window.sessionStorage.removeItem(HANDOFF_KEY);
   return value;
+}
+
+/** Carry a saved search's filters to /search; its label alone is too short to search for. */
+export function storeSavedSearchHandoff(saved: { label: string; intent: SearchIntent }): void {
+  window.sessionStorage.setItem(SAVED_HANDOFF_KEY, JSON.stringify(saved));
+}
+
+export function consumeSavedSearchHandoff(): { label: string; intent: SearchIntent } | null {
+  const raw = window.sessionStorage.getItem(SAVED_HANDOFF_KEY);
+  window.sessionStorage.removeItem(SAVED_HANDOFF_KEY);
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw) as { label?: unknown; intent?: unknown };
+    const intent = validateSearchIntent(saved.intent);
+    return intent && typeof saved.label === "string" ? { label: saved.label, intent } : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function HomeSearch({ starters }: { starters: string[] }) {

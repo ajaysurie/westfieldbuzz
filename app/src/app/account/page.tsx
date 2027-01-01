@@ -2,6 +2,8 @@
 
 import { useAuth } from "@/lib/auth";
 import AuthGate from "@/components/AuthGate";
+import { storeSavedSearchHandoff } from "@/components/search/HomeSearch";
+import type { SearchIntent } from "@/lib/search/event-intent";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -43,7 +45,7 @@ function AccountContent() {
   const [status, setStatus] = useState("");
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const [savedEvents, setSavedEvents] = useState<Array<{ id: string; event: Event | null }>>([]);
-  const [savedSearches, setSavedSearches] = useState<Array<{ id: string; label: string }>>([]);
+  const [savedSearches, setSavedSearches] = useState<Array<{ id: string; label: string; intent: SearchIntent }>>([]);
   const userId = user?.uid ?? null;
   const preferencesReady = userId !== null && hydratedUserId === userId;
 
@@ -71,7 +73,7 @@ function AccountContent() {
     const [eventIds, searches] = await Promise.all([getSavedEventIds(userId), getSavedSearches(userId)]);
     const events = await Promise.all(eventIds.map(async (id) => ({ id, event: await getPublishedEventById(id) })));
     setSavedEvents(events);
-    setSavedSearches(searches.map(({ id, label }) => ({ id, label })));
+    setSavedSearches(searches);
   }, [userId]);
 
   useEffect(() => { void loadSaves().catch(() => setStatus("We could not load your saved items.")); }, [loadSaves]);
@@ -222,7 +224,7 @@ function AccountContent() {
         <div className="mb-1 text-[0.72rem] font-bold uppercase tracking-[0.15em] text-accent">Your list</div>
         <h2 id="saved-searches-heading" className="text-xl text-ink" style={{ fontFamily: "var(--font-display)", fontWeight: 400 }}>Saved searches</h2>
         <div className="mt-4 grid gap-3">
-          {savedSearches.map((search) => <div key={search.id} className="flex items-center justify-between gap-3 rounded border border-black/8 p-3"><button type="button" className="text-left text-sm font-semibold text-ink underline" onClick={() => router.push(`/search?q=${encodeURIComponent(search.label)}`)}>{search.label}</button><button type="button" className="text-xs text-ink-muted underline" onClick={() => void unsaveSearch(userId!, search.id).then(loadSaves)}>Remove</button></div>)}
+          {savedSearches.map((search) => <div key={search.id} className="flex items-center justify-between gap-3 rounded border border-black/8 p-3"><button type="button" className="text-left text-sm font-semibold text-ink underline" onClick={() => { storeSavedSearchHandoff(search); router.push("/search"); }}>{search.label}</button><button type="button" className="text-xs text-ink-muted underline" onClick={() => void unsaveSearch(userId!, search.id).then(loadSaves)}>Remove</button></div>)}
           {savedSearches.length === 0 ? <p className="text-sm text-ink-muted">Save a natural-language search to reuse it here.</p> : null}
         </div>
       </section>

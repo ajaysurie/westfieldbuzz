@@ -26,7 +26,7 @@ import {
   unsaveSearch,
   type HouseholdPreferences,
 } from "@/lib/personalization";
-import { consumeSearchHandoff } from "./HomeSearch";
+import { consumeSavedSearchHandoff, consumeSearchHandoff } from "./HomeSearch";
 
 /** Search steps in server order; shown by elapsed time while a request runs. */
 const SEARCH_STEPS = [
@@ -139,6 +139,12 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
   useEffect(() => {
     if (initialSearchStarted.current) return;
     initialSearchStarted.current = true;
+    const saved = typeof window === "undefined" ? null : consumeSavedSearchHandoff();
+    if (saved) {
+      setQuery(saved.label);
+      void search(saved.label, null, saved.intent);
+      return;
+    }
     const handoff = typeof window === "undefined" ? "" : consumeSearchHandoff();
     const firstQuery = handoff || initialQuery;
     if (firstQuery.trim()) {

@@ -112,7 +112,7 @@ describe("collapseSeries", () => {
 describe("matchEventsWithModel", () => {
   it("unlinks a citation that spans a whole sentence instead of the event name", async () => {
     const generate = model({
-      matches: [{ eventId: "1", reason: "jazz" }],
+      matches: ["1"], reasons: [{ eventId: "1", reason: "jazz" }],
       narrative: [
         { text: "For live music this Friday night, check out Jazz Night at the Rialto downtown.", eventId: "1" },
       ],
@@ -124,14 +124,14 @@ describe("matchEventsWithModel", () => {
   });
 
   it("asks for low reasoning so search stays fast", async () => {
-    const generate = model({ matches: [], narrative: [] });
+    const generate = model({ matches: [], reasons: [], narrative: [] });
     await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(generate.mock.calls[0]![0]).toMatchObject({ reasoning: "low" });
   });
 
   it("returns grounded matches in model order with reasons", async () => {
     const generate = model({
-      matches: [
+      matches: ["2", "1"], reasons: [
         { eventId: "2", reason: "weekend book sale fits browsing" },
         { eventId: "1", reason: "evening jazz for a night out" },
       ],
@@ -143,14 +143,20 @@ describe("matchEventsWithModel", () => {
     expect(result?.narrative?.[1]).toMatchObject({ eventId: "b" });
   });
 
+  it("describes a match without a written reason in the listing's own words", async () => {
+    const generate = model({ matches: ["1", "2"], reasons: [{ eventId: "1", reason: "evening jazz" }], narrative: [] });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
+    expect(result?.matches.map((match) => match.reason)).toEqual(["evening jazz", "About Book Sale"]);
+  });
+
   it("treats an answer made only of unknown ids as a failure", async () => {
-    const generate = model({ matches: [{ eventId: "zzz", reason: "invented" }], narrative: [] });
+    const generate = model({ matches: ["zzz"], reasons: [{ eventId: "zzz", reason: "invented" }], narrative: [] });
     expect(await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate })).toBeNull();
   });
 
   it("keeps the good matches when one id is repeated or unknown", async () => {
     const generate = model({
-      matches: [
+      matches: ["1", "1", "99", "2"], reasons: [
         { eventId: "1", reason: "one" },
         { eventId: "1", reason: "two" },
         { eventId: "99", reason: "invented" },
@@ -163,7 +169,7 @@ describe("matchEventsWithModel", () => {
   });
 
   it("tells the model which unpriced listings are library programs", async () => {
-    const generate = model({ matches: [], narrative: [] });
+    const generate = model({ matches: [], reasons: [], narrative: [] });
     const library = { ...candidate("lib", "Concert"), location: "Rotunda", sourceUrl: "https://summitlibrary.libcal.com/event/1" };
     await matchEventsWithModel({ query: "free music", intent: emptySearchIntent(), candidates: [library, candidate("paid", "Orchestra"), { ...library, id: "fee", title: "Workshop", isFree: false }], generate });
     const lines = generate.mock.calls[0]![0].prompt.split("\n").filter((line) => line.startsWith("id="));
@@ -173,7 +179,7 @@ describe("matchEventsWithModel", () => {
   });
 
   it("tells the model what was understood earlier when the request is only a follow-up", async () => {
-    const generate = model({ matches: [], narrative: [] });
+    const generate = model({ matches: [], reasons: [], narrative: [] });
     const intent = { ...emptySearchIntent(), categories: ["Music" as const], keywords: ["jazz"], partyAges: [5] };
     await matchEventsWithModel({ query: "What about Saturday?", intent, candidates, generate });
     const { prompt } = generate.mock.calls[0]![0];
@@ -183,7 +189,7 @@ describe("matchEventsWithModel", () => {
   });
 
   it("accepts an empty matches list as a real answer, with no narrative", async () => {
-    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate: model({ matches: [], narrative: [] }) });
+    const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate: model({ matches: [], reasons: [], narrative: [] }) });
     expect(result?.matches).toEqual([]);
     expect(result?.narrative).toBeNull();
   });
@@ -197,7 +203,7 @@ describe("matchEventsWithModel", () => {
 
   it("drops a narrative that cites an unmatched event but keeps matches", async () => {
     const generate = model({
-      matches: [{ eventId: "1", reason: "fits" }],
+      matches: ["1"], reasons: [{ eventId: "1", reason: "fits" }],
       narrative: [{ text: "Book Sale", eventId: "2" }],
     });
     const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
