@@ -374,4 +374,18 @@ describe("POST /api/event-search", () => {
     const payload = await response.json();
     expect(payload.results.map((item: { event: { id: string } }) => item.event.id).sort()).toEqual(["date-only", "later"]);
   });
+
+  it("finds a late event behind two thousand earlier ones", async () => {
+    const events = Array.from({ length: 2000 }, (_, index) =>
+      eventFixture({ id: `e${index}`, title: `Program ${index}`, date: "2026-09-01T16:00:00.000Z" }));
+    events.push(eventFixture({ id: "late", title: "Jazz Night", date: "2026-11-10T23:00:00.000Z" }));
+    const response = await handleEventSearch(request({ query: "jazz" }), {
+      repository: { async listPublishedEvents(window) { return events.slice(0, window.limit); } },
+      generate: noModel,
+      now: NOW,
+      skipRateLimit: true,
+    });
+    const payload = await response.json();
+    expect(payload.results.map((item: { event: { id: string } }) => item.event.id)).toEqual(["late"]);
+  });
 });
