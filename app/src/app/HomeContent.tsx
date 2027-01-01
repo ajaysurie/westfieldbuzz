@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Timestamp } from "firebase/firestore";
-import EventCard from "@/components/EventCard";
+import DayEvents from "@/components/DayEvents";
 import HighlightCard from "@/components/HighlightCard";
 import { FridaySignup } from "@/components/FridaySignup";
-import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { detectWeeklyRecurrence, weeklyProgramIds } from "@/lib/events/recurrence";
 import { orderDayEvents, pickDayPreview, pickHighlights } from "@/lib/events/feed-order";
 import {
   addCalendarDays,
@@ -153,11 +153,24 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
     return groupEventsByDay(matching);
   }, [events, resolvedWeekend]);
 
-  const highlights = useMemo(() => pickHighlights(fullWeekEvents, 3), [fullWeekEvents]);
+  const programInputs = useMemo(() => events.map((event) => ({
+    id: event.id,
+    title: event.title,
+    description: event.description,
+    location: event.location,
+    sourceUrl: event.sourceUrl,
+    date: eventDate(event),
+  })), [events]);
+  const recurrenceLabels = useMemo(() => detectWeeklyRecurrence(programInputs), [programInputs]);
+  const weeklyIds = useMemo(() => weeklyProgramIds(programInputs), [programInputs]);
+
+  const highlights = useMemo(() => {
+    const picks = pickHighlights(fullWeekEvents.filter((event) => !weeklyIds.has(event.id)), 3);
+    return picks.length === 3 ? picks : pickHighlights(fullWeekEvents, 3);
+  }, [fullWeekEvents, weeklyIds]);
 
   const [timeScope, setTimeScope] = useState<TimeScope>("week");
   const [filter, setFilter] = useState<AgendaFilterKey>("all");
-  const [openDays, setOpenDays] = useState<ReadonlySet<string>>(() => new Set());
 
   const { primaryFilters, moreTownOptions, selectedOverflowTown } = useMemo(() => {
     const { primary, moreTowns } = splitAgendaFilterOptions(fullWeekEvents);
@@ -199,16 +212,6 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
   const activeWeatherRange = timeScope === "weekend"
     ? { startKey: resolvedWeekend.startKey, endKey: resolvedWeekend.endKey }
     : weatherRange;
-
-  const recurrenceLabels = useMemo(
-    () => detectWeeklyRecurrence(events.map((event) => ({
-      id: event.id,
-      title: event.title,
-      location: event.location,
-      date: eventDate(event),
-    }))),
-    [events]
-  );
 
   return <>
     <section className="home-hero">
@@ -305,23 +308,18 @@ export default function HomeContent({ initialEvents, weekLabel, weatherRange, no
           <Link href="/events" className={filter !== "all" ? "state-panel__secondary" : undefined}>Browse the calendar</Link>
         </div>
       </div>
-      : <div className="agenda-groups">{visibleGroups.map(([date, dayEvents]) => {
-        const shown = openDays.has(date)
-          ? dayEvents
-          : filter === "all"
-            ? pickDayPreview(dayEvents, DAY_PREVIEW)
-            : dayEvents.slice(0, DAY_PREVIEW);
-        const hidden = dayEvents.length - shown.length;
-        return <section key={date} className="agenda-day" aria-labelledby={`day-${date}`}>
+      : <div className="agenda-groups">{visibleGroups.map(([date, dayEvents]) => (
+        <section key={date} className="agenda-day" aria-labelledby={`day-${date}`}>
           <h3 id={`day-${date}`}>{dateHeading(date)}</h3>
-          <div className="agenda-day__events">
-            {shown.map((event) => <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />)}
-            {hidden > 0 && <button type="button" className="agenda-day__more" onClick={() => setOpenDays((open) => new Set(open).add(date))}>
-              Show {hidden} more
-            </button>}
-          </div>
-        </section>;
-      })}</div>}
+          <DayEvents
+            events={dayEvents}
+            weeklyIds={weeklyIds}
+            recurrenceLabels={recurrenceLabels}
+            savedIds={savedIds}
+            preview={(listed) => filter === "all" ? pickDayPreview(listed, DAY_PREVIEW) : listed.slice(0, DAY_PREVIEW)}
+          />
+        </section>
+      ))}</div>}
     </div></section>
     <section id="friday-list" className="friday-section" aria-labelledby="friday-heading"><div className="home-shell friday-strip">
       <div><p className="eyebrow">Friday email</p><h2 id="friday-heading">Plan your weekend.</h2><p>A short list of local events, every Friday morning. Free.</p></div><FridaySignup />

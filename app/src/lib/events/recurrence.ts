@@ -44,7 +44,17 @@ function localParts(date: Date): { day: string; weekday: number; minutes: number
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Returns event id to label. "Every Tuesday" when occurrences share a weekday.
+ * Whether dates on one weekday are mostly a week apart. A skipped holiday is
+ * fine; a book club on the first Monday of each month is not weekly.
+ */
+function isWeekly(days: Set<string>): boolean {
+  const times = [...days].map((day) => Date.parse(`${day}T12:00:00Z`)).sort((a, b) => a - b);
+  const gaps = times.slice(1).map((time, index) => Math.round((time - times[index]) / DAY_MS));
+  return gaps.filter((gap) => gap === 7).length * 2 >= gaps.length;
+}
+
+/**
+ * Returns event id to label. "Every Tuesday" when occurrences are a week apart.
  * Repeats on other weekdays are not weekly (a Saturday and Sunday fair), so
  * those say "Also Sunday" when every day falls in the same Monday-to-Sunday
  * week, and "Multiple days" otherwise. An event qualifies when it recurs on at least
@@ -73,6 +83,11 @@ export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, s
     let matched = false;
     for (const [weekday, bucket] of byWeekday) {
       if (bucket.days.size < 2) continue;
+      if (!isWeekly(bucket.days)) {
+        // Monthly or every other week: no label beats a wrong one.
+        matched = true;
+        continue;
+      }
       const first = bucket.minutes[0];
       if (bucket.minutes.every((minutes) => Math.abs(minutes - first) <= 90)) {
         for (const id of bucket.ids) labels.set(id, `Every ${WEEKDAYS[weekday]}`);
@@ -106,4 +121,25 @@ export function detectWeeklyRecurrence(events: RecurrenceInput[]): Map<string, s
     }
   }
   return labels;
+}
+
+interface ProgramInput extends RecurrenceInput {
+  description: string;
+  sourceUrl?: string;
+}
+
+const LIBRARY_RE = /\blibrary\b|libcal|librarycalendar|mylibrary\.digital|wmlnj\.org/i;
+
+/**
+ * Ids of weekly library programs: storytimes, clubs, open play. A weekly slot
+ * whose description changes, such as a movie series, counts as separate events,
+ * and so does a venue's two-weekend run.
+ */
+export function weeklyProgramIds(events: ProgramInput[]): Set<string> {
+  const labels = detectWeeklyRecurrence(
+    events
+      .filter((event) => LIBRARY_RE.test(`${event.location} ${event.sourceUrl ?? ""}`))
+      .map((event) => ({ ...event, location: `${event.location}|${event.description.slice(0, 220)}` }))
+  );
+  return new Set([...labels].filter(([, label]) => label.startsWith("Every ")).map(([id]) => id));
 }

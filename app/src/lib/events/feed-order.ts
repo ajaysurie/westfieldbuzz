@@ -3,7 +3,7 @@ import { HOME_TOWN } from "@/lib/site";
 
 const SOLD_OUT_RE = /\b(at capacity|sold out|registration (?:is )?closed|no longer accepting registrations)\b/i;
 const WAITLIST_RE = /\b(waitlist(?:ed| only)?|wait list(?:ed| only)?)\b/i;
-const LIBRARY_VENUE_RE = /\blibrary\b|libcal|mylibrary\.digital|wmlnj\.org/i;
+const LIBRARY_VENUE_RE = /\blibrary\b|libcal|librarycalendar|mylibrary\.digital|wmlnj\.org/i;
 const CORE_NEIGHBORS = new Set(["scotch plains", "cranford", "fanwood", "garwood", "summit"]);
 const MULTI_DAY_HOURS = 18;
 

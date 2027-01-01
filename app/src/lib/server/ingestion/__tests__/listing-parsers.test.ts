@@ -163,6 +163,13 @@ describe("library calendar pages", () => {
     })]);
   });
 
+  it("files programs for young children under Family & Kids", () => {
+    const row = (title: string) => `<span class="mod_events_latest_date">Sun Jan 10, 2027 @ 2:00PM</span><a href="/${title.length}" >${title}</a>`;
+    const titles = ["Baby Bounce (Ages 0-18mo)", "Stories and Songs (Ages 3-6)", "Lego (Grades K-2)", "Scarf Dyeing (Ages 14+)", "Mah Jongg Open Play"];
+    const { events } = parseJEventsList(sourceById("springfield-library-jevents")!, titles.map(row).join(""), window, stripHtml);
+    expect(events.map((event) => event.category === "Family & Kids")).toEqual([true, true, true, false, false]);
+  });
+
   it("asks for every month in the window, across a year end", () => {
     const urls = monthPageUrls("https://x.org/cal", { ...window, fromLocalDate: "2026-12-15", toLocalDate: "2027-02-01" });
     expect(urls.map((url) => new URL(url).search)).toEqual(["?month=12&year=2026", "?month=1&year=2027", "?month=2&year=2027"]);

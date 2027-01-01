@@ -234,8 +234,12 @@ export function monthPageUrls(baseUrl: string, window: ListingWindow): string[] 
   });
 }
 
+/** "Baby Bounce", "Stories and Songs (Ages 3-6)", "Lego Club (Grades K-2)". */
+const FOR_YOUNG_CHILDREN = /\b(?:bab(?:y|ies)|preschool(?:ers?)?|toddlers?|story ?times?|ages? (?:0|[1-9]|1[0-2])(?:\s?(?:mo|months?))?\s?[-\u2013]|grades? (?:pre-?k|k|[1-5])\b)/i;
+
 /** These listings carry no category, so the title's own words decide. */
 function categoryOf(title: string, place: string): EventCategory {
+  if (FOR_YOUNG_CHILDREN.test(title)) return "Family & Kids";
   return EVENT_CATEGORIES.find((category) => mentionsCategory(category, title)) ?? mapCategory([title, place]);
 }
 

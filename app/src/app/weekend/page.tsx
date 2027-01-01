@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import CollectionLinks from "@/components/CollectionLinks";
-import EventCard from "@/components/EventCard";
+import DayEvents from "@/components/DayEvents";
 import WeatherBanner from "@/components/WeatherBanner";
 import { FridaySignup } from "@/components/FridaySignup";
 import { getPublicEvents, type Event } from "@/lib/firestore";
-import { detectWeeklyRecurrence } from "@/lib/events/recurrence";
+import { detectWeeklyRecurrence, weeklyProgramIds } from "@/lib/events/recurrence";
 import { orderDayEvents } from "@/lib/events/feed-order";
 import {
   easternDateKey,
@@ -40,6 +40,8 @@ export default function WeekendPage() {
   const nextWindow = useMemo(() => weekendWindow(new Date(), 1), []);
   const [activeWindow, setActiveWindow] = useState<WeekendWindow>(initialWindow);
   const [events, setEvents] = useState<Event[]>([]);
+  // Both weekends, because one alone cannot show that a program repeats.
+  const [loadedEvents, setLoadedEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const { user } = useAuth();
@@ -64,6 +66,7 @@ export default function WeekendPage() {
         }))
       );
       setActiveWindow(resolved);
+      setLoadedEvents(listed);
       setEvents(upcoming.filter((event) => isInWeekendWindow(toDate(event), resolved)));
     } catch {
       setError(true);
@@ -85,15 +88,12 @@ export default function WeekendPage() {
     return Array.from(groups.entries()).map(([date, dayEvents]) => [date, orderDayEvents(dayEvents)] as const);
   }, [events]);
 
-  const recurrenceLabels = useMemo(
-    () => detectWeeklyRecurrence(events.map((event) => ({
-      id: event.id,
-      title: event.title,
-      location: event.location,
-      date: toDate(event),
-    }))),
-    [events]
+  const programInputs = useMemo(
+    () => loadedEvents.map((event) => ({ ...event, date: toDate(event) })),
+    [loadedEvents]
   );
+  const recurrenceLabels = useMemo(() => detectWeeklyRecurrence(programInputs), [programInputs]);
+  const weeklyIds = useMemo(() => weeklyProgramIds(programInputs), [programInputs]);
 
   return (
     <>
@@ -118,7 +118,7 @@ export default function WeekendPage() {
 
         <section className="events-results" aria-labelledby="weekend-results-heading">
           <div className="events-results__heading">
-            <h2 id="weekend-results-heading">Friday to Sunday, in order</h2>
+            <h2 id="weekend-results-heading">Friday to Sunday</h2>
             {!loading && !error && <span>{events.length} event{events.length === 1 ? "" : "s"}</span>}
           </div>
 
@@ -146,11 +146,7 @@ export default function WeekendPage() {
               {dayGroups.map(([date, dayEvents]) => (
                 <section key={date} className="agenda-day" aria-labelledby={`weekend-day-${date}`}>
                   <h3 id={`weekend-day-${date}`}>{dayHeading(date)}</h3>
-                  <div className="agenda-day__events">
-                    {dayEvents.map((event) => (
-                      <EventCard key={event.id} event={event} recurrenceLabel={recurrenceLabels.get(event.id)} saved={savedIds.has(event.id)} showDate={false} />
-                    ))}
-                  </div>
+                  <DayEvents events={dayEvents} weeklyIds={weeklyIds} recurrenceLabels={recurrenceLabels} savedIds={savedIds} />
                 </section>
               ))}
             </div>

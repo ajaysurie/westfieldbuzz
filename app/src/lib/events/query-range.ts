@@ -1,4 +1,10 @@
-export type EventQueryView = "agenda" | "calendar";
+export type EventQueryView = "agenda" | "calendar" | "weekly";
+
+/** How far the agenda reads at first, and how much "Show later events" adds. */
+export const AGENDA_STEP_DAYS = 31;
+export const AGENDA_MAX_DAYS = 93;
+/** Enough weeks to tell a weekly program from a one-time event. */
+const WEEKLY_DAYS = 27;
 
 function startOfDay(date: Date): Date {
   const day = new Date(date);
@@ -17,17 +23,23 @@ export function publicEventQueryRange(input: {
   month: number;
   year: number;
   selectedDate: string | null;
+  agendaDays?: number;
   now?: Date;
 }): { from: Date; to: Date } {
   const today = startOfDay(input.now ?? new Date());
   if (input.view !== "calendar") {
     if (input.selectedDate) {
-      const from = new Date(`${input.selectedDate}T00:00:00`);
-      return { from, to: endOfLocalDay(from) };
+      // A week either side, so a weekly program on the chosen day shows as one.
+      const day = new Date(`${input.selectedDate}T00:00:00`);
+      const from = new Date(day);
+      from.setDate(from.getDate() - 7);
+      const to = new Date(day);
+      to.setDate(to.getDate() + 7);
+      return { from, to: endOfLocalDay(to) };
     }
     const from = today;
     const to = new Date(from);
-    to.setDate(to.getDate() + 90);
+    to.setDate(to.getDate() + (input.view === "weekly" ? WEEKLY_DAYS : input.agendaDays ?? AGENDA_STEP_DAYS));
     return { from, to: endOfLocalDay(to) };
   }
 
