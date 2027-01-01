@@ -550,11 +550,23 @@ describe("jsonld-index adapter", () => {
     };
   }
 
-  it("crawls detail pages up to four at a time", async () => {
+  /** Runs the crawl's polite pauses on a fake clock. */
+  async function withoutWaiting<T>(run: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers();
+    try {
+      const pending = run();
+      await vi.runAllTimersAsync();
+      return await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("crawls detail pages two at a time", async () => {
     const { index, html } = manyPages(10);
     let active = 0;
     let peak = 0;
-    const result = await fetchSourceEvents({
+    const result = await withoutWaiting(() => fetchSourceEvents({
       source: policy(),
       window,
       fetchImpl: (async (url: string | URL | Request) => {
@@ -565,8 +577,8 @@ describe("jsonld-index adapter", () => {
         active -= 1;
         return html(detailPage(`Show ${String(url).match(/\d+/)![0]}`, "2026-09-20T19:30:00-04:00"));
       }) as typeof fetch,
-    });
-    expect(peak).toBe(4);
+    }));
+    expect(peak).toBe(2);
     expect(result.complete).toBe(true);
     expect(result.events.map((event) => event.title)).toEqual(Array.from({ length: 10 }, (_, i) => `Show ${i}`));
   });
@@ -593,7 +605,7 @@ describe("jsonld-index adapter", () => {
   it("gives up once a whole batch fails instead of timing out on every page", async () => {
     const { index, html } = manyPages(20);
     const details = new Set<string>();
-    const result = await fetchSourceEvents({
+    const result = await withoutWaiting(() => fetchSourceEvents({
       source: policy(),
       window,
       fetchImpl: (async (url: string | URL | Request) => {
@@ -602,8 +614,8 @@ describe("jsonld-index adapter", () => {
         if (details.size > 1) throw new TypeError("fetch failed");
         return html(detailPage("Show", "2026-09-20T19:30:00-04:00"));
       }) as typeof fetch,
-    });
-    expect(details.size).toBe(5);
+    }));
+    expect(details.size).toBe(3);
     expect(result.events).toHaveLength(1);
     // Incomplete, so events on the unread pages are not marked missing.
     expect(result.complete).toBe(false);

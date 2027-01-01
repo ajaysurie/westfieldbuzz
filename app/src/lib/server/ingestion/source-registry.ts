@@ -474,9 +474,8 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
   },
   // Source expansion sweep (Sept 2026). Each URL below was verified to serve
   // a structured, server-rendered event listing with robots.txt allowing the
-  // event pages. Patch and TAPinto were investigated and dropped: neither
-  // publishes a machine-readable calendar, and both are already covered by
-  // the westfield-llm-search discovery source.
+  // event pages. TAPinto was investigated and dropped: it blocks direct
+  // fetches and is covered by the westfield-llm-search discovery source.
   {
     ...STANDARD_FETCH,
     id: "ymca-westfield-llm",
@@ -484,8 +483,9 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     type: "llm-extract",
     // Drupal events listing (13 upcoming at verification); detail pages carry
     // explicit Date/Time/Location blocks. No ICS/RSS/API found.
-    url: "https://westfieldynj.org/events",
-    publicUrl: "https://westfieldynj.org/events",
+    // The bare domain serves an incomplete certificate chain, which servers reject; www is fine.
+    url: "https://www.westfieldynj.org/events",
+    publicUrl: "https://www.westfieldynj.org/events",
     town: "Westfield",
     autoApprove: true,
     group: "nearby-venues",
@@ -549,8 +549,10 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     // Cranford Dramatic Club, 78 Winans Ave, Cranford — NJ's longest
     // continuously producing community theatre (est. 1919). Season model:
     // ~3 musicals + a play + special events; announce ~1x/year.
-    url: "https://cdctheatre.org",
-    publicUrl: "https://cdctheatre.org",
+    // The homepage names the shows without dates; this page has the run dates.
+    url: "https://www.cdctheatre.org/shows--tickets.html",
+    publicUrl: "https://www.cdctheatre.org/shows--tickets.html",
+    defaultLocation: "CDC Theatre, 78 Winans Ave, Cranford",
     town: "Cranford",
     autoApprove: true,
     group: "nearby-venues",
@@ -562,7 +564,8 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     ...STANDARD_FETCH,
     id: "wcp-theatre-llm",
     name: "Westfield Community Players",
-    type: "llm-extract",
+    type: "llm-search",
+    // The site puts show dates inside images, so a page read finds none.
     // 1000 North Ave W, Westfield (est. 1934). ~4 productions/season plus
     // auditions. Tickets via Arts-People; a dedicated adapter is only worth
     // it if volume justifies.
@@ -570,26 +573,33 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     publicUrl: "https://www.wcptheatre.org",
     town: "Westfield",
     autoApprove: true,
-    group: "nearby-venues",
+    group: "venue-search",
     allowedHosts: ["wcptheatre.org", "www.wcptheatre.org"],
     expectedContentTypes: ["text/html", "application/xhtml+xml"],
     minimumExpectedEvents: 0,
+    searchQueries: [
+      "Westfield Community Players upcoming shows and performance dates, 1000 North Avenue West, Westfield NJ",
+    ],
   },
   {
     ...STANDARD_FETCH,
     id: "vivid-stage-llm",
     name: "Vivid Stage",
-    type: "llm-extract",
+    type: "llm-search",
+    // The site puts show dates inside images, so a page read finds none.
     // Professional theater in residence at the Oakes Center, 120 Morris Ave,
     // Summit. ~2-3 mainstage productions + readings/cabarets/improv per season.
     url: "https://www.vividstage.org",
     publicUrl: "https://www.vividstage.org",
     town: "Summit",
     autoApprove: true,
-    group: "nearby-venues",
+    group: "venue-search",
     allowedHosts: ["vividstage.org", "www.vividstage.org"],
     expectedContentTypes: ["text/html", "application/xhtml+xml"],
     minimumExpectedEvents: 0,
+    searchQueries: [
+      "Vivid Stage Summit NJ upcoming plays, improv shows, and performance dates",
+    ],
   },
   {
     ...STANDARD_FETCH,
@@ -693,6 +703,8 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     // 1391 Martine Ave, Scotch Plains. Community, family, and cultural events.
     url: "https://jccnj.org/events-calendar/",
     publicUrl: "https://jccnj.org/events-calendar/",
+    defaultLocation: "JCC of Central New Jersey, 1391 Martine Ave, Scotch Plains",
+    junkTitlePatterns: ["^welcome back\\b"],
     town: "Scotch Plains",
     autoApprove: true,
     group: "nearby-venues",
@@ -859,6 +871,123 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     allowedHosts: ["libertyhall.kean.edu"],
     expectedContentTypes: ["application/json", "text/json"],
     expectedLayoutMarker: "events",
+    minimumExpectedEvents: 0,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "new-providence-library-ical",
+    name: "New Providence Memorial Library",
+    type: "ical",
+    // The library's old website was taken over by spam; this hosted calendar is the real one.
+    url: "https://newprovidence.librarycalendar.com/events/feed/ical",
+    publicUrl: "https://newprovidence.librarycalendar.com/events/upcoming",
+    town: "New Providence",
+    autoApprove: true,
+    group: "core-libraries",
+    defaultLocation: "New Providence Memorial Library, 377 Elkwood Ave, New Providence",
+    junkTitlePatterns: [
+      "^copy of\\b",
+      "\\broom open$",
+      "\\bstudy space$",
+      "\\bset up$",
+      "\\bvolunteer\\b.*\\btraining\\b",
+      "\\btitle tbd\\b",
+    ],
+    allowedHosts: ["newprovidence.librarycalendar.com"],
+    expectedContentTypes: ["text/calendar", "application/octet-stream", "text/plain"],
+    maxResponseBytes: 4_000_000,
+    minimumExpectedEvents: 1,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "rahway-library-rss",
+    name: "Rahway Public Library",
+    type: "mylibrary-rss",
+    url: "https://rahwaylibrary.events.mylibrary.digital/rss",
+    publicUrl: "https://rahwaylibrary.events.mylibrary.digital/",
+    town: "Rahway",
+    autoApprove: true,
+    group: "core-libraries",
+    allowedHosts: ["rahwaylibrary.events.mylibrary.digital"],
+    expectedContentTypes: ["application/rss+xml", "application/xml", "text/xml"],
+    minimumExpectedEvents: 1,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "kenilworth-library-rss",
+    name: "Kenilworth Public Library",
+    type: "mylibrary-rss",
+    url: "https://kenilworthlibrary.events.mylibrary.digital/rss",
+    publicUrl: "https://kenilworthlibrary.events.mylibrary.digital/",
+    town: "Kenilworth",
+    autoApprove: true,
+    group: "core-libraries",
+    allowedHosts: ["kenilworthlibrary.events.mylibrary.digital"],
+    expectedContentTypes: ["application/rss+xml", "application/xml", "text/xml"],
+    minimumExpectedEvents: 1,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "springfield-library-jevents",
+    name: "Springfield Free Public Library",
+    type: "jevents-list",
+    // The library's own "special events" list: concerts and talks, no weekly programs.
+    url: "https://sfplnj.org/calendar/adult/special-event",
+    publicUrl: "https://sfplnj.org/calendar/adult/special-event",
+    town: "Springfield",
+    autoApprove: true,
+    group: "core-libraries",
+    allowedHosts: ["sfplnj.org", "www.sfplnj.org"],
+    expectedContentTypes: ["text/html", "application/xhtml+xml"],
+    minimumExpectedEvents: 0,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "mountainside-library-calendar",
+    name: "Mountainside Public Library",
+    type: "events-booking-month",
+    url: "https://www.mountainsidelibrary.org/programs/full-calendar",
+    publicUrl: "https://www.mountainsidelibrary.org/programs/full-calendar",
+    town: "Mountainside",
+    autoApprove: true,
+    group: "core-libraries",
+    allowedHosts: ["www.mountainsidelibrary.org", "mountainsidelibrary.org"],
+    expectedContentTypes: ["text/html", "application/xhtml+xml"],
+    minimumExpectedEvents: 1,
+    junkTitlePatterns: ["^online\\b"],
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "patch-calendars",
+    name: "Patch community calendars",
+    type: "patch-calendar",
+    url: "https://patch.com/new-jersey/westfield/calendar",
+    publicUrl: "https://patch.com/new-jersey/westfield/calendar",
+    pageUrls: [
+      "westfield", "scotchplains", "cranford", "clark", "summit",
+      "newprovidence", "millburn", "maplewood", "chatham", "edison-metuchen",
+    ].map((community) => `https://patch.com/new-jersey/${community}/calendar`),
+    town: "Westfield",
+    autoApprove: true,
+    group: "nearby-venues",
+    allowedHosts: ["patch.com", "www.patch.com"],
+    // Medical practices post their openings as events.
+    junkTitlePatterns: ["^introducing\\b"],
+    expectedContentTypes: ["text/html", "application/xhtml+xml"],
+    minimumExpectedEvents: 1,
+  },
+  {
+    ...STANDARD_FETCH,
+    id: "runsignup-races",
+    name: "RunSignUp races",
+    type: "runsignup-json",
+    url: "https://runsignup.com/Rest/races?format=json&zipcode=07090&radius=10&events=T&results_per_page=100&sort=date+ASC",
+    publicUrl: "https://runsignup.com/Races",
+    town: "Westfield",
+    autoApprove: true,
+    group: "nearby-venues",
+    allowedHosts: ["runsignup.com", "www.runsignup.com"],
+    expectedContentTypes: ["application/json", "text/json"],
     minimumExpectedEvents: 0,
   },
 ];

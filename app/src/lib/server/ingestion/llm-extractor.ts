@@ -31,8 +31,9 @@ import { resolveLocalTown } from "./location-guard";
 /** Page text beyond this is dropped: bounds cost and prompt-injection surface. */
 const MAX_PAGE_CHARS = 30_000;
 
-/** Reading a long page (or searching) takes a while; the cron route allows 60s. */
 const EXTRACTION_TIMEOUT_MS = 40_000;
+/** Web search reads several pages first. At 40 seconds a few angles were lost every night. */
+const SEARCH_TIMEOUT_MS = 120_000;
 
 const RESPONSE_SCHEMA: JSONSchema7 = {
   type: "object",
@@ -136,7 +137,8 @@ function prompt(pageText: string, fromLocalDate: string, toLocalDate: string): s
     "Rules:",
     "- Extract ONLY events explicitly described in the text below. Do not use any outside knowledge. Do not infer or invent events, dates, times, or URLs.",
     "- Skip anything without a stated date. If a time is not stated, use 00:00.",
-    `- Only include events starting between ${fromLocalDate} and ${toLocalDate}.`,
+    `- Only include events starting between ${fromLocalDate} and ${toLocalDate}. When a listed date has no year, use the year that puts it in that range.`,
+    "- A show that runs over several days (\"Feb. 12-28\") is one event, starting on the first day and ending on the last.",
     "- locationText must be copied from the page, not normalised.",
     "- eventUrl only if an absolute http(s) URL for that specific event appears in the text; otherwise null.",
     "- Skip navigation, ads, weather, news articles, and anything that is not an attendable event.",
@@ -177,8 +179,7 @@ export async function extractEventsWithLlm(input: {
 
   const merged: LlmExtractionResult = { events: [], errors: [], warnings: [] };
   const seen = new Set<string>();
-  // Angles run concurrently: ten sequential grounded calls would crowd the
-  // cron route's 60 second ceiling, and no angle depends on another.
+  // Angles run concurrently because no angle depends on another.
   const settled = await Promise.all(prompts.map((userPrompt) => runPrompt(userPrompt)));
   for (const result of settled) {
     for (const event of result.events) {
@@ -203,7 +204,7 @@ export async function extractEventsWithLlm(input: {
     payload = await generate({
       prompt: userPrompt,
       schema: RESPONSE_SCHEMA,
-      timeoutMs: EXTRACTION_TIMEOUT_MS,
+      timeoutMs: searchMode ? SEARCH_TIMEOUT_MS : EXTRACTION_TIMEOUT_MS,
       // Search turns "just ask an LLM what's on" into a source the pipeline can
       // verify (every event must cite a page), instead of an unauditable answer.
       webSearch: searchMode,
@@ -252,7 +253,7 @@ export function validateExtraction(
     if (start < window.from || start > window.to) continue;
     const end = typeof item.endIso === "string" ? parseSourceDateTime(item.endIso, source.timezone) : null;
 
-    const locationText = typeof item.locationText === "string" ? item.locationText.trim() : "";
+    const locationText = (typeof item.locationText === "string" && item.locationText.trim()) || source.defaultLocation || "";
     if (!locationText) { errors.push(`Dropped "${title}": no stated location`); continue; }
 
     const statedUrl = typeof item.eventUrl === "string" && /^https?:\/\//i.test(item.eventUrl)

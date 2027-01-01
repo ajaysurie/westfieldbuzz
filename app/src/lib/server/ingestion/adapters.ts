@@ -5,6 +5,14 @@ import { normalizeWhitespace } from "../../events/normalize";
 import { parseSourceDateTime } from "./time";
 import { mapCategory } from "./source-registry";
 import { extractEventsWithLlm } from "./llm-extractor";
+import {
+  mergeRepeatedPosts,
+  monthPageUrls,
+  parseEventsBookingMonth,
+  parseJEventsList,
+  parsePatchCalendar,
+  parseRunSignUp,
+} from "./listing-parsers";
 import { canonicalIdentityText } from "./identity";
 import {
   collapseConsecutiveSlots,
@@ -30,6 +38,8 @@ interface ParsedPayload {
   errors: string[];
   warnings?: string[];
   layoutValid: boolean;
+  /** Only part of the listing was read, so an absent event is not a removed one. */
+  incomplete?: boolean;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -505,7 +515,12 @@ export function parseICalPayload(
         }
         if (!withinWindow(start, end, window)) continue;
         const description = text(effectiveEvent.description ?? event.description);
-        const location = humanVenue(effectiveEvent.location ?? event.location, source.name);
+        const statedPlace = humanVenue(effectiveEvent.location ?? event.location, source.name);
+        // Some library feeds give only their own street address, or just "US".
+        const location = source.defaultLocation &&
+          (statedPlace === "US" || source.defaultLocation.includes(statedPlace.split(",")[0].trim()))
+          ? source.defaultLocation
+          : statedPlace;
         if (
           source.group === "core-libraries" &&
           (isVirtualOnlyEvent({ title, location }) ||
@@ -824,7 +839,7 @@ function finalize(
   }
   return {
     events: unique.events,
-    complete: errors.length === 0,
+    complete: errors.length === 0 && !parsed.incomplete,
     errors,
     warnings: [...(parsed.warnings ?? []), ...unique.warnings],
     responseBytes,
@@ -1069,8 +1084,9 @@ export function parseEventbriteOrganizerPayload(
 }
 
 const DEFAULT_MAX_DETAIL_PAGES = 30;
-const DETAIL_CRAWL_CONCURRENCY = 4;
-const DETAIL_CRAWL_DELAY_MS = 100;
+/** SOPAC's host stops answering after about 26 quick requests, so go gently. */
+const DETAIL_CRAWL_CONCURRENCY = 2;
+const DETAIL_CRAWL_DELAY_MS = 1_500;
 const DETAIL_CRAWL_RETRY_MS = 1_000;
 /** Kept free at the end of a crawl so the events it found can be saved. */
 const DETAIL_CRAWL_SAVE_RESERVE_MS = 15_000;
@@ -1538,7 +1554,7 @@ export async function fetchSourceEvents(input: {
     let fetched = 0;
     let truncatedBy: string | null = null;
     // The first page goes alone, so a host that is too slow for the deadline
-    // gets one request rather than four. The rest go in small paced batches.
+    // gets one request rather than several. The rest go in small paced batches.
     let next = 0;
     while (next < targets.length && !truncatedBy) {
       const first = next === 0;
@@ -1588,9 +1604,51 @@ export async function fetchSourceEvents(input: {
     }
     return finalize(
       source,
-      { events: all, errors, warnings, layoutValid },
+      { events: all, errors, warnings, layoutValid, incomplete: fetched < links.length },
       bytes,
       index.finalUrl
+    );
+  }
+
+  const readPage = {
+    "patch-calendar": parsePatchCalendar,
+    "jevents-list": parseJEventsList,
+    "events-booking-month": parseEventsBookingMonth,
+  }[source.type as string];
+  if (readPage) {
+    const urls = source.type === "events-booking-month"
+      ? monthPageUrls(source.url, window)
+      : source.pageUrls ?? [source.url];
+    const merged: ParsedPayload = { events: [], errors: [], warnings: [], layoutValid: true };
+    let bytes = 0;
+    for (const url of urls) {
+      try {
+        const response = await fetchOne(source, url, fetchImpl, deadlineAt);
+        bytes += response.bytes;
+        const parsed = readPage(source, response.text, window, stripHtml);
+        merged.events.push(...parsed.events);
+        merged.errors.push(...parsed.errors);
+        merged.warnings!.push(...parsed.warnings);
+        merged.incomplete ||= parsed.incomplete;
+        if (!parsed.layoutValid) merged.errors.push(`${url}: expected calendar markup was missing`);
+      } catch (error) {
+        merged.errors.push(`${url}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (source.type === "patch-calendar") merged.events = mergeRepeatedPosts(merged.events);
+    return finalize(source, merged, bytes, urls[0]);
+  }
+
+  if (source.type === "runsignup-json") {
+    const url = new URL(source.url);
+    url.searchParams.set("start_date", window.fromLocalDate);
+    url.searchParams.set("end_date", window.toLocalDate);
+    const response = await fetchOne(source, url.toString(), fetchImpl, deadlineAt);
+    return finalize(
+      source,
+      parseRunSignUp(source, parseJson(response.text), window, stripHtml),
+      response.bytes,
+      response.finalUrl
     );
   }
 

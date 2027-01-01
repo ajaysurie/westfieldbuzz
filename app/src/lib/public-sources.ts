@@ -33,6 +33,10 @@ const KIND_LABELS: Record<string, string> = {
   "llm-extract": "Venue website",
   "llm-search": "Web listings",
   "eventbrite-organizer": "Eventbrite",
+  "patch-calendar": "Community calendar",
+  "jevents-list": "Library calendar",
+  "events-booking-month": "Library calendar",
+  "runsignup-json": "Race listings",
   "instagram-profile": "Instagram",
 };
 

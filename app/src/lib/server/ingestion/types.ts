@@ -17,8 +17,15 @@ export interface EventSourcePolicy {
     | "agent-push"
     | "squarespace-json"
     | "wordpress-mec-html"
-    | "wordpress-tribe-json";
+    | "wordpress-tribe-json"
+    | "patch-calendar"
+    | "jevents-list"
+    | "events-booking-month"
+    | "runsignup-json";
   url: string;
+  /** patch-calendar: one page per community, all read into one source because
+   * neighboring Patch sites share the same posts. */
+  pageUrls?: string[];
   publicUrl?: string;
   calendarId?: string;
   calendarIds?: number[];
@@ -51,6 +58,10 @@ export interface EventSourcePolicy {
   anomalyFloorRatio?: number;
   freshnessThresholdHours: number;
   junkTitlePatterns?: string[];
+  /** The venue's name and address. llm-extract uses it when a single-venue page
+   * names no place, where the event would otherwise be dropped; ical uses it
+   * when the feed gives only the venue's street address. */
+  defaultLocation?: string;
   /** iCal: the feed issues a new random UID for every event on every request,
    * so events are keyed by start, title, and place instead. */
   useStableContentId?: boolean;
