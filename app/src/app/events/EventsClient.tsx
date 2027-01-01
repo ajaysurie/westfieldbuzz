@@ -189,7 +189,7 @@ function EventsContent() {
     return publicEvents.filter((event) => {
       if (!weeklyIds.has(event.id)) return false;
       const start = toDate(event);
-      const key = [weekdayIndex(start), easternMinutes(start), event.title, event.location].join("|").toLowerCase();
+      const key = [weekdayIndex(start), easternMinutes(start), event.title, event.location, event.town].join("|").toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -307,7 +307,7 @@ function EventsContent() {
     updateParams({ weekend: "1", date: null, month: null, view: null });
   }
 
-  const laterButton = view === "agenda" && !selectedDate && !isWeekendMode && agendaDays < AGENDA_MAX_DAYS && (
+  const laterButton = view === "agenda" && !selectedDate && !isWeekendMode && (loadingLater || agendaDays < AGENDA_MAX_DAYS) && (
     <button
       type="button"
       className="agenda-day__more agenda-groups__later"
@@ -468,6 +468,7 @@ function EventsContent() {
               <span className="state-panel__mark" aria-hidden="true">◇</span>
               <h3>Nothing listed yet</h3>
               <p>Events usually show up a few weeks ahead. Check back soon.</p>
+              {laterButton && <div className="state-panel__actions">{laterButton}</div>}
             </div>
           ) : view === "weekly" && weeklyCount > 0 ? (
             <div className="agenda-groups">

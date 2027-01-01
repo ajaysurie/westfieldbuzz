@@ -55,6 +55,14 @@ describe("weekly view", () => {
     expect(screen.queryByRole("button", { name: "Filter by town" })).toBeNull();
   });
 
+  it("keeps two towns' programs apart when everything else matches", async () => {
+    const online = ["Garwood", "Westfield"].flatMap((town) => ["05", "12"].map((day) =>
+      event(`${town}${day}`, "Storytime", `2027-01-${day}T15:30:00Z`, { town, location: "Online", sourceUrl: "https://x.libcal.com/1" })));
+    mocks.getPublicEvents.mockResolvedValue(online);
+    show("view=weekly&town=Westfield");
+    expect(await screen.findByText("1 program")).toBeInTheDocument();
+  });
+
   it("drops a leftover date and month when the reader leaves it", async () => {
     mocks.getPublicEvents.mockResolvedValue(storytime);
     show("view=weekly&date=2027-01-15&month=2027-03&town=Mountainside");
@@ -71,6 +79,21 @@ describe("agenda", () => {
     show("category=Food+%26+Drink");
     fireEvent.click(await screen.findByRole("button", { name: "Show later events" }));
     expect(await screen.findByText("Chocolate Tasting")).toBeInTheDocument();
+  });
+
+  it("offers later events when the first month is empty, and says when it is loading", async () => {
+    let finish!: (events: Event[]) => void;
+    mocks.getPublicEvents
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    show("");
+    fireEvent.click(await screen.findByRole("button", { name: "Show later events" }));
+    await waitFor(() => expect(mocks.getPublicEvents).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "Show later events" }));
+    expect(await screen.findByRole("button", { name: "Loading…" })).toBeDisabled();
+    await act(async () => { finish([]); });
+    expect(screen.queryByRole("button", { name: /Loading|Show later/ })).toBeNull();
   });
 
   it("ignores a slow answer for a view the reader has left", async () => {
