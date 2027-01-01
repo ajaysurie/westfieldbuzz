@@ -602,7 +602,7 @@ describe("jsonld-index adapter", () => {
     expect(result.warnings.join(" ")).toContain("truncated at 1/10 pages");
   });
 
-  it("gives up once a whole batch fails instead of timing out on every page", async () => {
+  it("gives up after four unanswered pages instead of timing out on every page", async () => {
     const { index, html } = manyPages(20);
     const details = new Set<string>();
     const result = await withoutWaiting(() => fetchSourceEvents({
@@ -615,11 +615,26 @@ describe("jsonld-index adapter", () => {
         return html(detailPage("Show", "2026-09-20T19:30:00-04:00"));
       }) as typeof fetch,
     }));
-    expect(details.size).toBe(3);
+    expect(details.size).toBe(5);
     expect(result.events).toHaveLength(1);
     // Incomplete, so events on the unread pages are not marked missing.
     expect(result.complete).toBe(false);
     expect(result.warnings.join(" ")).toContain("the host stopped answering");
+  });
+
+  it("reads on past pages that no longer exist", async () => {
+    const { index, html } = manyPages(8);
+    const result = await withoutWaiting(() => fetchSourceEvents({
+      source: policy(),
+      window,
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/events/")) return html(index);
+        const page = Number(String(url).match(/\d+/)![0]);
+        if (page >= 1 && page <= 5) return new Response("gone", { status: 404 });
+        return html(detailPage(`Show ${page}`, "2026-09-20T19:30:00-04:00"));
+      }) as typeof fetch,
+    }));
+    expect(result.events.map((event) => event.title)).toEqual(["Show 0", "Show 6", "Show 7"]);
   });
 
   it("keeps every night of a multi-date run that reuses one event URL", () => {

@@ -1091,6 +1091,7 @@ const DEFAULT_MAX_DETAIL_PAGES = 30;
 /** SOPAC's host stops answering after about 26 quick requests, so go gently. */
 const DETAIL_CRAWL_CONCURRENCY = 2;
 const DETAIL_CRAWL_DELAY_MS = 1_500;
+const UNANSWERED_PAGES_TO_STOP = 4;
 const DETAIL_CRAWL_RETRY_MS = 1_000;
 /** Kept free at the end of a crawl so the events it found can be saved. */
 const DETAIL_CRAWL_SAVE_RESERVE_MS = 15_000;
@@ -1562,6 +1563,7 @@ export async function fetchSourceEvents(input: {
       && new Date(deadlineAt.getTime() - DETAIL_CRAWL_SAVE_RESERVE_MS);
     let fetched = 0;
     let truncatedBy: string | null = null;
+    let unanswered = 0;
     // The first page goes alone, so a host that is too slow for the deadline
     // gets one request rather than several. The rest go in small paced batches.
     let next = 0;
@@ -1581,8 +1583,11 @@ export async function fetchSourceEvents(input: {
             : String(detail.reason);
           if (isDeadlineError(detail.reason)) truncatedBy = message;
           else errors.push(`${link}: ${message}`);
+          // A missing page is still an answer.
+          unanswered = /returned HTTP \d/.test(message) ? 0 : unanswered + 1;
           continue;
         }
+        unanswered = 0;
         bytes += detail.value.bytes;
         fetched += 1;
         const parsed = parseJsonLdPayload(source, detail.value.text, window);
@@ -1595,8 +1600,7 @@ export async function fetchSourceEvents(input: {
       }
       // SOPAC's host drops connections once it sees too many requests. Each
       // further page would then cost two full timeouts and prolong the block.
-      if (!first && !truncatedBy && next < targets.length
-        && details.every((detail) => detail.status === "rejected")) {
+      if (!truncatedBy && next < targets.length && unanswered >= UNANSWERED_PAGES_TO_STOP) {
         truncatedBy = "the host stopped answering";
       }
     }

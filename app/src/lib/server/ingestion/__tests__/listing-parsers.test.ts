@@ -60,16 +60,15 @@ describe("parsePatchCalendar", () => {
       { title: "Stated once", displayDate, body: "<p>Talk starts at 9:30am.</p>" },
       { title: "Stated twice", displayDate, body: "Doors 6 PM, show 7:45 PM" },
       { title: "Not stated", displayDate },
-      { title: "Range", displayDate, body: "Join us from 6\u20138 PM" },
-      { title: "Across noon", displayDate, body: "11 - 1:30 p.m. in the hall" },
+      ...["Join us from 6\u20138 PM", "Open until 5 PM", "January 9 \u2013 6:30 PM", "Ages 3-5 - 2 PM"]
+        .map((body) => ({ title: "Unclear", displayDate, body })),
       { title: "Afternoon", displayDate: "2027-01-12T20:00:00.000Z", body: "Doors 2 pm" },
     ]), window, stripHtml).events.map((event) => event.date.toISOString());
     expect(starts).toEqual([
       "2027-01-12T14:30:00.000Z",
       "2027-01-12T05:00:00.000Z",
       "2027-01-12T05:00:00.000Z",
-      "2027-01-12T23:00:00.000Z",
-      "2027-01-12T16:00:00.000Z",
+      ...Array(4).fill("2027-01-12T05:00:00.000Z"),
       "2027-01-12T20:00:00.000Z",
     ]);
   });
@@ -130,10 +129,12 @@ describe("mergeRepeatedPosts", () => {
 
   it("keeps different events at one address, and one event on two days", () => {
     expect(mergeRepeatedPosts([
+      post("Winter Art Workshop: Painting", "2027-01-16T15:00:00.000Z"),
+      post("Winter Art Workshop: Sculpture", "2027-01-16T15:00:00.000Z"),
       post("Creating Penguins", "2027-01-16T15:00:00.000Z"),
       post("Yoga for Immunity", "2027-01-16T18:00:00.000Z"),
       post("Creating Penguins", "2027-01-23T15:00:00.000Z"),
-    ])).toHaveLength(3);
+    ])).toHaveLength(5);
   });
 });
 

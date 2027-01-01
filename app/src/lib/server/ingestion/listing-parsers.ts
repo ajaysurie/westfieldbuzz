@@ -240,36 +240,25 @@ function categoryOf(title: string, place: string): EventCategory {
 }
 
 /**
- * Patch fills in 9:00 AM when the poster gives no time. The post often states
- * the real one; when it gives one time, use it, otherwise keep only the date.
+ * Patch fills in 9:00 AM when the poster gives no time. The post's text is used
+ * only when it states one time that reads as a start. Anything else, such as
+ * "6-8 PM" or "until 5 PM", keeps the date and shows no time rather than guess.
  */
 function patchStart(displayDate: string, body: string, timezone: string): Date {
   const start = new Date(displayDate);
   if (Number.isNaN(start.getTime())) return start;
   const day = easternDateKey(start);
   if (start.getTime() !== parseSourceDateTime(`${day} 09:00:00`, timezone).getTime()) return start;
-  const times = statedStartTimes(body);
-  return parseSourceDateTime(`${day} ${times.size === 1 ? [...times][0] : "00:00"}:00`, timezone);
+  return parseSourceDateTime(`${day} ${onlyStatedStart(body) ?? "00:00"}:00`, timezone);
 }
 
-const CLOCK = "(1[0-2]|[1-9])(?::([0-5]\\d))?";
-const STATED_TIME = new RegExp(
-  `\\b(?:${CLOCK}\\s*(?:([ap])\\.?m\\.?)?\\s*(?:-|\u2013|\u2014|to|until)\\s*)?${CLOCK}\\s*([ap])\\.?m\\b`,
-  "gi"
-);
-
-/** The start times a post states: "6-8 PM" starts at 6 PM, "11-1 PM" at 11 AM. */
-function statedStartTimes(body: string): Set<string> {
-  return new Set([...body.matchAll(STATED_TIME)].map(
-    ([, fromHour, fromMinute, fromMeridiem, hour, minute, meridiem]) => {
-      if (!fromHour) return to24Hour(hour, minute ?? "00", `${meridiem}m`);
-      const end = to24Hour(hour, minute ?? "00", `${meridiem}m`);
-      const sameHalf = to24Hour(fromHour, fromMinute ?? "00", `${fromMeridiem ?? meridiem}m`);
-      return !fromMeridiem && sameHalf > end
-        ? to24Hour(fromHour, fromMinute ?? "00", /p/i.test(meridiem) ? "am" : "pm")
-        : sameHalf;
-    }
-  ));
+function onlyStatedStart(body: string): string | null {
+  const times = [...body.matchAll(/\b(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/gi)];
+  const starts = new Set(times.map(([, hour, minute, meridiem]) => to24Hour(hour, minute ?? "00", `${meridiem}m`)));
+  const mayBeAnEnd = times.some((time) =>
+    /(?:\d\s*(?:[ap]\.?m\.?)?\s*[-\u2013\u2014]|\b(?:to|until|till?|by|before|ends?(?: at)?))\s*$/i.test(body.slice(0, time.index))
+  );
+  return starts.size === 1 && !mayBeAnEnd ? [...starts][0] : null;
 }
 
 const FILLER_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "our", "program", "speaker", "the", "to", "with", "your"]);
@@ -300,7 +289,7 @@ export function mergeRepeatedPosts(events: SourceObservation[]): SourceObservati
         (easternDateKey(other.date) === easternDateKey(event.date) && (dateOnly(other) || dateOnly(event)));
       if (!sameStart || other.town !== event.town || street(other) !== street(event)) return false;
       const [short, long] = [words, titleWords(other.title)].sort((a, b) => a.size - b.size);
-      return short.size > 0 && [...short].filter((word) => long.has(word)).length / short.size >= 0.75;
+      return short.size > 0 && [...short].filter((word) => long.has(word)).length / short.size >= 0.8;
     });
     if (index < 0) kept.push(event);
     else if (dateOnly(kept[index]) && !dateOnly(event)) kept[index] = event;
