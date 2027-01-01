@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { expandRecurringEvent, sync as icalSync, type VEvent } from "node-ical";
 import { normalizeWhitespace } from "../../events/normalize";
+import { easternDateKey } from "../../events/weekend";
 import { parseSourceDateTime } from "./time";
 import { mapCategory } from "./source-registry";
 import { extractEventsWithLlm } from "./llm-extractor";
@@ -516,14 +517,17 @@ export function parseICalPayload(
         if (!withinWindow(start, end, window)) continue;
         const description = text(effectiveEvent.description ?? event.description);
         const statedPlace = humanVenue(effectiveEvent.location ?? event.location, source.name);
-        // Some library feeds give only their own street address, or just "US".
-        const location = source.defaultLocation &&
-          (statedPlace === "US" || source.defaultLocation.includes(statedPlace.split(",")[0].trim()))
+        // Some library feeds give only their own street address.
+        const location = source.defaultLocation?.includes(statedPlace.split(",")[0].trim())
           ? source.defaultLocation
           : statedPlace;
+        // LibraryCalendar names the room apart from the address, and an online
+        // program's address is just "US": "ROOM:Online via Zoom".
+        const room = text((effectiveEvent as unknown as UnknownRecord).room);
+        const onlineRoom = /^(?:online|virtual|zoom)\b/i.test(room);
         if (
           source.group === "core-libraries" &&
-          (isVirtualOnlyEvent({ title, location }) ||
+          (isVirtualOnlyEvent({ title, location: onlineRoom ? room : location, onlineFlag: onlineRoom }) ||
             isRestrictedToNonHomeResidents(source, title, description))
         ) continue;
         const baseId = text(event.uid) || key;
@@ -1421,7 +1425,10 @@ export async function fetchSourceEvents(input: {
   if (source.type === "llm-search") {
     // No page fetch: the model's search grounding is the fetch. Every result
     // must carry its own citation URL or the extractor drops it.
-    const extraction = await extractEventsWithLlm({ source, pageText: "", window });
+    const extraction = await extractEventsWithLlm({ source, pageText: "", window, deadlineAt });
+    if (source.datedEventIds) {
+      for (const event of extraction.events) event.sourceEventId += `#${easternDateKey(event.date)}`;
+    }
     return finalize(
       source,
       { events: extraction.events, errors: extraction.errors, warnings: extraction.warnings, layoutValid: true },
@@ -1436,6 +1443,7 @@ export async function fetchSourceEvents(input: {
       source,
       pageText: stripHtml(response.text),
       window,
+      deadlineAt,
     });
     return finalize(
       source,
@@ -1491,6 +1499,7 @@ export async function fetchSourceEvents(input: {
       source,
       pageText: page.text,
       window,
+      deadlineAt,
     });
     // Every extracted event must cite the post URL it came from (enforced in
     // the extractor). Multiple events can share a post, so the stable key

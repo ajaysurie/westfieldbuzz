@@ -34,6 +34,8 @@ const MAX_PAGE_CHARS = 30_000;
 const EXTRACTION_TIMEOUT_MS = 40_000;
 /** Web search reads several pages first. At 40 seconds a few angles were lost every night. */
 const SEARCH_TIMEOUT_MS = 120_000;
+/** Kept free after the model answers, to save what it found. */
+const SAVE_RESERVE_MS = 20_000;
 
 const RESPONSE_SCHEMA: JSONSchema7 = {
   type: "object",
@@ -137,7 +139,7 @@ function prompt(pageText: string, fromLocalDate: string, toLocalDate: string): s
     "Rules:",
     "- Extract ONLY events explicitly described in the text below. Do not use any outside knowledge. Do not infer or invent events, dates, times, or URLs.",
     "- Skip anything without a stated date. If a time is not stated, use 00:00.",
-    `- Only include events starting between ${fromLocalDate} and ${toLocalDate}. When a listed date has no year, use the year that puts it in that range.`,
+    `- Only include events taking place between ${fromLocalDate} and ${toLocalDate}, including one that began earlier and is still running. When a listed date has no year, use the year that puts it in that range.`,
     "- A show that runs over several days (\"Feb. 12-28\") is one event, starting on the first day and ending on the last.",
     "- locationText must be copied from the page, not normalised.",
     "- eventUrl only if an absolute http(s) URL for that specific event appears in the text; otherwise null.",
@@ -160,6 +162,7 @@ export async function extractEventsWithLlm(input: {
   pageText: string;
   window: { from: Date; to: Date; fromLocalDate: string; toLocalDate: string };
   generate?: GenerateJson;
+  deadlineAt?: Date;
 }): Promise<LlmExtractionResult> {
   const generate = input.generate ?? generateJson;
   const searchMode = input.source.type === "llm-search";
@@ -200,11 +203,15 @@ export async function extractEventsWithLlm(input: {
 
   async function runPrompt(userPrompt: string): Promise<LlmExtractionResult> {
   let payload: unknown;
+  const remainingMs = input.deadlineAt ? input.deadlineAt.getTime() - Date.now() - SAVE_RESERVE_MS : Infinity;
+  if (remainingMs <= 0) {
+    return { events: [], errors: ["LLM extraction skipped: crawl deadline reached"], warnings: [] };
+  }
   try {
     payload = await generate({
       prompt: userPrompt,
       schema: RESPONSE_SCHEMA,
-      timeoutMs: searchMode ? SEARCH_TIMEOUT_MS : EXTRACTION_TIMEOUT_MS,
+      timeoutMs: Math.min(searchMode ? SEARCH_TIMEOUT_MS : EXTRACTION_TIMEOUT_MS, remainingMs),
       // Search turns "just ask an LLM what's on" into a source the pipeline can
       // verify (every event must cite a page), instead of an unauditable answer.
       webSearch: searchMode,
@@ -250,8 +257,10 @@ export function validateExtraction(
 
     const start = parseSourceDateTime(item.startIso, source.timezone);
     if (Number.isNaN(start.getTime())) { errors.push(`Dropped "${title}": unparseable start date`); continue; }
-    if (start < window.from || start > window.to) continue;
-    const end = typeof item.endIso === "string" ? parseSourceDateTime(item.endIso, source.timezone) : null;
+    const parsedEnd = typeof item.endIso === "string" ? parseSourceDateTime(item.endIso, source.timezone) : null;
+    const end = parsedEnd && !Number.isNaN(parsedEnd.getTime()) ? parsedEnd : null;
+    // A run that opened earlier is still on until its last day.
+    if ((end ?? start) < window.from || start > window.to) continue;
 
     const locationText = (typeof item.locationText === "string" && item.locationText.trim()) || source.defaultLocation || "";
     if (!locationText) { errors.push(`Dropped "${title}": no stated location`); continue; }
@@ -271,7 +280,7 @@ export function validateExtraction(
       title,
       description: typeof item.description === "string" ? item.description.trim() : "",
       date: start,
-      endDate: end && !Number.isNaN(end.getTime()) ? end : null,
+      endDate: end,
       location: locationText,
       town: resolveLocalTown(locationText) ?? source.town,
       category: mapCategory([

@@ -52,6 +52,9 @@ export interface EventSourcePolicy {
    * queries — use for a single venue that web search covers better than its
    * own site does (protected calendars, client-rendered ticketing). */
   searchQueries?: string[];
+  /** llm-search: the venue sells every night of a run from one page, so the date
+   * is part of each event's identity. */
+  datedEventIds?: boolean;
   /** instagram-profile: upper bound on recent posts read per run. */
   maxPosts?: number;
   minimumExpectedEvents?: number;

@@ -1089,3 +1089,26 @@ describe("mylibrary-rss adapter", () => {
     expect(parsed.events).toEqual([]);
   });
 });
+
+describe("LibraryCalendar iCal", () => {
+  it("names the library for its own address and leaves out programs in a virtual room", () => {
+    const event = (uid: string, extra: string[]) => [
+      "BEGIN:VEVENT", `UID:${uid}`, `SUMMARY:${uid}`, "DTSTART:20270115T000000Z", "DTEND:20270115T010000Z", ...extra, "END:VEVENT",
+    ];
+    const payload = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
+      ...event("concert", ["LOCATION:377 Elkwood Ave\\, New Providence\\, NJ\\, 07974\\, US", "ROOM:Conti Room (Large)"]),
+      ...event("brewery", ["LOCATION:140 Spring Street Unit C\\, New Providence\\, NJ\\, US"]),
+      ...event("webinar", ["LOCATION:US", "ROOM:Virtual"]),
+      ...event("cooking class", ["LOCATION:US", "ROOM:Online"]),
+      ...event("zoom talk", ["LOCATION:US", "ROOM:Online via Zoom"]),
+      "END:VCALENDAR"].join("\r\n");
+    const { events } = parseICalPayload(
+      sourceById("new-providence-library-ical")!, payload,
+      makeIngestionWindow({ fromLocalDate: "2027-01-01", toLocalDate: "2027-02-01" })
+    );
+    expect(events.map((item) => [item.title, item.location])).toEqual([
+      ["concert", "New Providence Memorial Library, 377 Elkwood Ave, New Providence"],
+      ["brewery", "140 Spring Street Unit C, New Providence, NJ, US"],
+    ]);
+  });
+});

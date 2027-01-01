@@ -5,7 +5,7 @@ import { easternDateKey } from "../../events/weekend";
 import { mentionsCategory } from "../../search/event-intent";
 import { isVirtualOnlyEvent } from "./library-filters";
 import { resolveLocalTown } from "./location-guard";
-import { mapCategory } from "./source-registry";
+import { EVENT_SOURCES, mapCategory } from "./source-registry";
 import { parseSourceDateTime } from "./time";
 import type { EventSourcePolicy, SourceObservation } from "./types";
 
@@ -45,6 +45,13 @@ function string(value: unknown): string {
 
 function inWindow(start: Date, window: ListingWindow): boolean {
   return start >= window.from && start <= window.to;
+}
+
+/** A library or Westfield Area YMCA event we already get first-hand, often under another title. */
+function isReadFromItsOwnSite(title: string, location: string, town: string): boolean {
+  if (/\bymca\b/i.test(`${title} ${location}`)) return town === "Westfield" || town === "Cranford";
+  return /\b(?:public|memorial) library\b/i.test(location) &&
+    EVENT_SOURCES.some((source) => source.group === "core-libraries" && source.town === town);
 }
 
 export type CleanText = (html: string) => string;
@@ -95,6 +102,7 @@ export function parsePatchCalendar(
       warnings.push(`Skipped Patch post outside the area or without a town: ${title}`);
       continue;
     }
+    if (isReadFromItsOwnSite(title, location, town)) continue;
     const path = string(item.canonicalUrl) || string(item.itemAlias);
     events.push({
       title,
@@ -240,11 +248,28 @@ function patchStart(displayDate: string, body: string, timezone: string): Date {
   if (Number.isNaN(start.getTime())) return start;
   const day = easternDateKey(start);
   if (start.getTime() !== parseSourceDateTime(`${day} 09:00:00`, timezone).getTime()) return start;
-  const times = new Set(
-    [...body.matchAll(/\b(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/gi)]
-      .map(([, hour, minute, meridiem]) => to24Hour(hour, minute ?? "00", `${meridiem}m`))
-  );
+  const times = statedStartTimes(body);
   return parseSourceDateTime(`${day} ${times.size === 1 ? [...times][0] : "00:00"}:00`, timezone);
+}
+
+const CLOCK = "(1[0-2]|[1-9])(?::([0-5]\\d))?";
+const STATED_TIME = new RegExp(
+  `\\b(?:${CLOCK}\\s*(?:([ap])\\.?m\\.?)?\\s*(?:-|\u2013|\u2014|to|until)\\s*)?${CLOCK}\\s*([ap])\\.?m\\b`,
+  "gi"
+);
+
+/** The start times a post states: "6-8 PM" starts at 6 PM, "11-1 PM" at 11 AM. */
+function statedStartTimes(body: string): Set<string> {
+  return new Set([...body.matchAll(STATED_TIME)].map(
+    ([, fromHour, fromMinute, fromMeridiem, hour, minute, meridiem]) => {
+      if (!fromHour) return to24Hour(hour, minute ?? "00", `${meridiem}m`);
+      const end = to24Hour(hour, minute ?? "00", `${meridiem}m`);
+      const sameHalf = to24Hour(fromHour, fromMinute ?? "00", `${fromMeridiem ?? meridiem}m`);
+      return !fromMeridiem && sameHalf > end
+        ? to24Hour(fromHour, fromMinute ?? "00", /p/i.test(meridiem) ? "am" : "pm")
+        : sameHalf;
+    }
+  ));
 }
 
 const FILLER_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "our", "program", "speaker", "the", "to", "with", "your"]);
@@ -252,27 +277,30 @@ const FILLER_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "
 function titleWords(title: string): Set<string> {
   return new Set(
     title.toLowerCase().split(/[^\p{L}\p{N}]+/u)
-      .filter((word) => word && !FILLER_WORDS.has(word))
       .map((word) => word.replace(/s$/, ""))
+      .filter((word) => word && !FILLER_WORDS.has(word))
   );
 }
 
 /**
  * Several members often post one event to Patch under different titles. Two
- * posts are the same when they share the day and street address and the shorter
- * title's words all appear in the longer one. Keeps the post with a known time.
+ * posts are the same when they share the town, street address, and start, and
+ * most of the shorter title's words appear in the longer one. A post with no
+ * time matches any time that day, and gives way to the post that has one.
  */
 export function mergeRepeatedPosts(events: SourceObservation[]): SourceObservation[] {
   const kept: SourceObservation[] = [];
   const street = (event: SourceObservation) =>
-    event.location.toLowerCase().match(/\b\d+\s+[a-z]+/)?.[0] ?? event.location.toLowerCase();
+    event.location.toLowerCase().match(/\b\d+\s+[a-z]+(?:\s+[a-z]+)?/)?.[0] ?? event.location.toLowerCase();
   const dateOnly = (event: SourceObservation) => startsAtEasternMidnight(event.date);
   for (const event of events) {
     const words = titleWords(event.title);
     const index = kept.findIndex((other) => {
-      if (easternDateKey(other.date) !== easternDateKey(event.date) || street(other) !== street(event)) return false;
+      const sameStart = other.date.getTime() === event.date.getTime() ||
+        (easternDateKey(other.date) === easternDateKey(event.date) && (dateOnly(other) || dateOnly(event)));
+      if (!sameStart || other.town !== event.town || street(other) !== street(event)) return false;
       const [short, long] = [words, titleWords(other.title)].sort((a, b) => a.size - b.size);
-      return short.size > 0 && [...short].every((word) => long.has(word));
+      return short.size > 0 && [...short].filter((word) => long.has(word)).length / short.size >= 0.75;
     });
     if (index < 0) kept.push(event);
     else if (dateOnly(kept[index]) && !dateOnly(event)) kept[index] = event;

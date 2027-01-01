@@ -566,6 +566,7 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     name: "Westfield Community Players",
     type: "llm-search",
     // The site puts show dates inside images, so a page read finds none.
+    datedEventIds: true,
     // 1000 North Ave W, Westfield (est. 1934). ~4 productions/season plus
     // auditions. Tickets via Arts-People; a dedicated adapter is only worth
     // it if volume justifies.
@@ -587,6 +588,7 @@ export const EVENT_SOURCES: EventSourcePolicy[] = [
     name: "Vivid Stage",
     type: "llm-search",
     // The site puts show dates inside images, so a page read finds none.
+    datedEventIds: true,
     // Professional theater in residence at the Oakes Center, 120 Morris Ave,
     // Summit. ~2-3 mainstage productions + readings/cabarets/improv per season.
     url: "https://www.vividstage.org",

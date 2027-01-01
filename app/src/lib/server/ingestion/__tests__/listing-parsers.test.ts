@@ -60,14 +60,27 @@ describe("parsePatchCalendar", () => {
       { title: "Stated once", displayDate, body: "<p>Talk starts at 9:30am.</p>" },
       { title: "Stated twice", displayDate, body: "Doors 6 PM, show 7:45 PM" },
       { title: "Not stated", displayDate },
+      { title: "Range", displayDate, body: "Join us from 6\u20138 PM" },
+      { title: "Across noon", displayDate, body: "11 - 1:30 p.m. in the hall" },
       { title: "Afternoon", displayDate: "2027-01-12T20:00:00.000Z", body: "Doors 2 pm" },
     ]), window, stripHtml).events.map((event) => event.date.toISOString());
     expect(starts).toEqual([
       "2027-01-12T14:30:00.000Z",
       "2027-01-12T05:00:00.000Z",
       "2027-01-12T05:00:00.000Z",
+      "2027-01-12T23:00:00.000Z",
+      "2027-01-12T16:00:00.000Z",
       "2027-01-12T20:00:00.000Z",
     ]);
+  });
+
+  it("leaves library and Westfield YMCA events to their own sites", () => {
+    const { events } = parsePatchCalendar(patch, patchPage([
+      { title: "Book Club", displayDate: "2027-01-12T20:00:00.000Z", address: { name: "New Providence Memorial Library", streetAddress: "377 Elkwood Ave", city: "New Providence" } },
+      { title: "Early Learning Center YMCA Open House", displayDate: "2027-01-12T20:00:00.000Z", address: { streetAddress: "170 Elm St", city: "Westfield" } },
+      { title: "Minicourse", displayDate: "2027-01-12T20:00:00.000Z", address: { name: "Madison Public Library", streetAddress: "39 Keep St", city: "Madison" } },
+    ]), window, stripHtml);
+    expect(events.map((event) => event.title)).toEqual(["Minicourse"]);
   });
 
   it("fails closed when the page no longer embeds its calendar", () => {
@@ -88,7 +101,7 @@ describe("parsePatchCalendar", () => {
 
 describe("mergeRepeatedPosts", () => {
   const post = (title: string, time: string, location = "214 Springfield Ave, Summit") =>
-    ({ title, date: new Date(time), location }) as Parameters<typeof mergeRepeatedPosts>[0][number];
+    ({ title, date: new Date(time), location, town: location.split(", ").at(-1) }) as Parameters<typeof mergeRepeatedPosts>[0][number];
 
   it("joins one event posted under several titles and keeps the known time", () => {
     const merged = mergeRepeatedPosts([
@@ -97,6 +110,22 @@ describe("mergeRepeatedPosts", () => {
     ]);
     expect(merged).toHaveLength(1);
     expect(merged[0].date.toISOString()).toBe("2027-01-11T17:00:00.000Z");
+  });
+
+  it("joins titles that differ by a word at the same place and time", () => {
+    const place = "1307 Springfield Ave, New Providence";
+    expect(mergeRepeatedPosts([
+      post("Summit Old Guard Speaker Program - Inventing Tomorrow: Exploring Star Trek\u2019s Lasting Pop Culture and", "2027-01-26T14:30:00.000Z", place),
+      post("Inventing Tomorrow: Exploring Star Trek\u2019s Lasting Legacy", "2027-01-26T14:30:00.000Z", place),
+    ])).toHaveLength(1);
+  });
+
+  it("keeps two sessions on one day, and the same street in two towns", () => {
+    expect(mergeRepeatedPosts([
+      post("Pottery Workshop", "2027-01-16T15:00:00.000Z"),
+      post("Pottery Workshop", "2027-01-16T19:00:00.000Z"),
+      post("Pottery Workshop", "2027-01-16T15:00:00.000Z", "214 Springfield Ave, Cranford"),
+    ])).toHaveLength(3);
   });
 
   it("keeps different events at one address, and one event on two days", () => {
