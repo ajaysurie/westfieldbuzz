@@ -86,7 +86,7 @@ export function parsePatchCalendar(
     const item = record(raw);
     const title = clean(string(item.title));
     const body = clean(string(item.body) || string(item.summary));
-    const start = patchStart(string(item.displayDate), body, source.timezone);
+    const start = patchStart(string(item.displayDate), source.timezone);
     if (!title || Number.isNaN(start.getTime())) {
       errors.push(`Patch event without a title or date: ${title || string(item.id) || "unknown"}`);
       continue;
@@ -240,25 +240,16 @@ function categoryOf(title: string, place: string): EventCategory {
 }
 
 /**
- * Patch fills in 9:00 AM when the poster gives no time. The post's text is used
- * only when it states one time that reads as a start. Anything else, such as
- * "6-8 PM" or "until 5 PM", keeps the date and shows no time rather than guess.
+ * Patch fills in 9:00 AM when the poster gives no time, so that start becomes
+ * date-only ("Time TBA"). The description keeps whatever time the post states:
+ * reading it here published closing times as starts.
  */
-function patchStart(displayDate: string, body: string, timezone: string): Date {
+function patchStart(displayDate: string, timezone: string): Date {
   const start = new Date(displayDate);
   if (Number.isNaN(start.getTime())) return start;
   const day = easternDateKey(start);
-  if (start.getTime() !== parseSourceDateTime(`${day} 09:00:00`, timezone).getTime()) return start;
-  return parseSourceDateTime(`${day} ${onlyStatedStart(body) ?? "00:00"}:00`, timezone);
-}
-
-function onlyStatedStart(body: string): string | null {
-  const times = [...body.matchAll(/\b(1[0-2]|[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/gi)];
-  const starts = new Set(times.map(([, hour, minute, meridiem]) => to24Hour(hour, minute ?? "00", `${meridiem}m`)));
-  const mayBeAnEnd = times.some((time) =>
-    /(?:\d\s*(?:[ap]\.?m\.?)?\s*[-\u2013\u2014]|\b(?:to|until|till?|by|before|ends?(?: at)?))\s*$/i.test(body.slice(0, time.index))
-  );
-  return starts.size === 1 && !mayBeAnEnd ? [...starts][0] : null;
+  const filler = parseSourceDateTime(`${day} 09:00:00`, timezone);
+  return start.getTime() === filler.getTime() ? parseSourceDateTime(`${day} 00:00:00`, timezone) : start;
 }
 
 const FILLER_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "our", "program", "speaker", "the", "to", "with", "your"]);
