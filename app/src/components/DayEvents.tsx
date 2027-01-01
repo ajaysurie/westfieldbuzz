@@ -44,7 +44,6 @@ export default function DayEvents({ events, weeklyIds, recurrenceLabels, savedId
   return (
     <div className="agenda-day__events">
       {shown.map(card)}
-      {folds && showWeekly && weekly.map(card)}
       {(hidden > 0 || folds) && (
         <div className="agenda-day__actions">
           {hidden > 0 && (
@@ -67,6 +66,8 @@ export default function DayEvents({ events, weeklyIds, recurrenceLabels, savedId
           )}
         </div>
       )}
+      {/* After the button, so the next Tab lands on the first one. */}
+      {folds && showWeekly && weekly.map(card)}
     </div>
   );
 }

@@ -23,7 +23,9 @@ describe("DayEvents", () => {
     expect(titles()).toEqual(["Concert", "Author Talk"]);
     fireEvent.click(screen.getByRole("button", { name: "2 weekly programs" }));
     expect(titles()).toEqual(["Concert", "Author Talk", "Storytime", "Lego Club"]);
-    fireEvent.click(screen.getByRole("button", { name: "Hide weekly programs" }));
+    const toggle = screen.getByRole("button", { name: "Hide weekly programs" });
+    expect(toggle.compareDocumentPosition(screen.getByRole("link", { name: "Storytime" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(toggle);
     expect(titles()).toEqual(["Concert", "Author Talk"]);
   });
 
