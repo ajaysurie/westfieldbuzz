@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchExperience from "../SearchExperience";
-import { storeSavedSearchHandoff } from "../HomeSearch";
+import { storeSavedSearchHandoff, storeSearchHandoff } from "../HomeSearch";
 import type { SearchIntent } from "@/lib/search/event-intent";
 import type { EventSearchSuccess } from "@/lib/search/search-contract";
 
@@ -283,5 +283,19 @@ describe("SearchExperience", () => {
     render(<SearchExperience />);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ mode: "structured", intent });
+    await screen.findByText("No exact matches yet");
+    fireEvent.submit(screen.getByLabelText("Describe the event you want").closest("form")!);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[1][1]?.body))).toEqual({ mode: "structured", intent });
+  });
+
+  it("runs only the latest request when an earlier handoff was interrupted", async () => {
+    storeSavedSearchHandoff({ label: "Saved event search", intent: intentWith({ keywords: ["halloween"] }) });
+    storeSearchHandoff("jazz");
+    vi.spyOn(global, "fetch").mockImplementation(async () => new Response(JSON.stringify(successPayload("jazz")), { status: 200 }));
+    render(<SearchExperience />);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ query: "jazz" });
+    expect(window.sessionStorage.length).toBe(0);
   });
 });

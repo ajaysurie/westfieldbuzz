@@ -144,7 +144,7 @@ describe("matchEventsWithModel", () => {
   });
 
   it("describes a match without a written reason in the listing's own words", async () => {
-    const generate = model({ matches: ["1", "2"], reasons: [{ eventId: "1", reason: "evening jazz" }], narrative: [] });
+    const generate = model({ matches: ["1", "2"], reasons: [{ eventId: "1", reason: "evening jazz" }, { eventId: "2", reason: " " }], narrative: [] });
     const result = await matchEventsWithModel({ query: "q", intent: emptySearchIntent(), candidates, generate });
     expect(result?.matches.map((match) => match.reason)).toEqual(["evening jazz", "About Book Sale"]);
   });

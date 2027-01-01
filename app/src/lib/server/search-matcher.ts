@@ -138,7 +138,7 @@ function parseMatchPayload(
     const event = typeof ref === "string" ? byRef.get(ref) : undefined;
     if (!event || seen.has(ref)) continue;
     seen.add(ref);
-    matches.push({ event, reason: clipAtWord(reasons.get(ref) || event.description, MAX_REASON_CHARS) });
+    matches.push({ event, reason: clipAtWord(reasons.get(ref)?.trim() || event.description, MAX_REASON_CHARS) });
     if (matches.length >= MAX_MATCHES) break;
   }
 

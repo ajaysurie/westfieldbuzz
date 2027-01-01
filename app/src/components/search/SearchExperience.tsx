@@ -136,11 +136,13 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
   }, [user]);
 
   const initialSearchStarted = useRef(false);
+  const openedSavedSearch = useRef<{ label: string; intent: SearchIntent } | null>(null);
   useEffect(() => {
     if (initialSearchStarted.current) return;
     initialSearchStarted.current = true;
     const saved = typeof window === "undefined" ? null : consumeSavedSearchHandoff();
     if (saved) {
+      openedSavedSearch.current = saved;
       setQuery(saved.label);
       void search(saved.label, null, saved.intent);
       return;
@@ -157,6 +159,11 @@ export default function SearchExperience({ initialQuery = "" }: { initialQuery?:
   const submitInitial = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!query.trim()) return;
+    const saved = openedSavedSearch.current;
+    if (saved && query === saved.label) {
+      void search(saved.label, null, saved.intent);
+      return;
+    }
     rememberQueryInUrl(query);
     void search(query);
   };

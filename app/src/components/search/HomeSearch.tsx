@@ -9,6 +9,8 @@ const SAVED_HANDOFF_KEY = "westfieldbuzz:saved-search-handoff";
 
 export function storeSearchHandoff(query: string): void {
   const value = query.trim().slice(0, 400);
+  // The latest request wins; one left by an interrupted navigation must not.
+  window.sessionStorage.removeItem(SAVED_HANDOFF_KEY);
   if (value) window.sessionStorage.setItem(HANDOFF_KEY, value);
 }
 
@@ -20,6 +22,7 @@ export function consumeSearchHandoff(): string {
 
 /** Carry a saved search's filters to /search; its label alone is too short to search for. */
 export function storeSavedSearchHandoff(saved: { label: string; intent: SearchIntent }): void {
+  window.sessionStorage.removeItem(HANDOFF_KEY);
   window.sessionStorage.setItem(SAVED_HANDOFF_KEY, JSON.stringify(saved));
 }
 
