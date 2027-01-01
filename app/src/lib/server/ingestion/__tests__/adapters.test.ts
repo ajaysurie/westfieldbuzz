@@ -550,11 +550,23 @@ describe("jsonld-index adapter", () => {
     };
   }
 
-  it("crawls detail pages up to four at a time", async () => {
+  /** Runs the crawl's polite pauses on a fake clock. */
+  async function withoutWaiting<T>(run: () => Promise<T>): Promise<T> {
+    vi.useFakeTimers();
+    try {
+      const pending = run();
+      await vi.runAllTimersAsync();
+      return await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("crawls detail pages two at a time", async () => {
     const { index, html } = manyPages(10);
     let active = 0;
     let peak = 0;
-    const result = await fetchSourceEvents({
+    const result = await withoutWaiting(() => fetchSourceEvents({
       source: policy(),
       window,
       fetchImpl: (async (url: string | URL | Request) => {
@@ -565,8 +577,8 @@ describe("jsonld-index adapter", () => {
         active -= 1;
         return html(detailPage(`Show ${String(url).match(/\d+/)![0]}`, "2026-09-20T19:30:00-04:00"));
       }) as typeof fetch,
-    });
-    expect(peak).toBe(4);
+    }));
+    expect(peak).toBe(2);
     expect(result.complete).toBe(true);
     expect(result.events.map((event) => event.title)).toEqual(Array.from({ length: 10 }, (_, i) => `Show ${i}`));
   });
@@ -590,10 +602,10 @@ describe("jsonld-index adapter", () => {
     expect(result.warnings.join(" ")).toContain("truncated at 1/10 pages");
   });
 
-  it("gives up once a whole batch fails instead of timing out on every page", async () => {
+  it("gives up after four unanswered pages instead of timing out on every page", async () => {
     const { index, html } = manyPages(20);
     const details = new Set<string>();
-    const result = await fetchSourceEvents({
+    const result = await withoutWaiting(() => fetchSourceEvents({
       source: policy(),
       window,
       fetchImpl: (async (url: string | URL | Request) => {
@@ -602,12 +614,27 @@ describe("jsonld-index adapter", () => {
         if (details.size > 1) throw new TypeError("fetch failed");
         return html(detailPage("Show", "2026-09-20T19:30:00-04:00"));
       }) as typeof fetch,
-    });
+    }));
     expect(details.size).toBe(5);
     expect(result.events).toHaveLength(1);
     // Incomplete, so events on the unread pages are not marked missing.
     expect(result.complete).toBe(false);
     expect(result.warnings.join(" ")).toContain("the host stopped answering");
+  });
+
+  it("reads on past pages that no longer exist", async () => {
+    const { index, html } = manyPages(8);
+    const result = await withoutWaiting(() => fetchSourceEvents({
+      source: policy(),
+      window,
+      fetchImpl: (async (url: string | URL | Request) => {
+        if (String(url).endsWith("/events/")) return html(index);
+        const page = Number(String(url).match(/\d+/)![0]);
+        if (page >= 1 && page <= 5) return new Response("gone", { status: 404 });
+        return html(detailPage(`Show ${page}`, "2026-09-20T19:30:00-04:00"));
+      }) as typeof fetch,
+    }));
+    expect(result.events.map((event) => event.title)).toEqual(["Show 0", "Show 6", "Show 7"]);
   });
 
   it("keeps every night of a multi-date run that reuses one event URL", () => {
@@ -1075,5 +1102,28 @@ describe("mylibrary-rss adapter", () => {
     const parsed = parseMyLibraryRssPayload(source("scotch-plains-library-rss"), "<html>blocked</html>", window);
     expect(parsed.layoutValid).toBe(false);
     expect(parsed.events).toEqual([]);
+  });
+});
+
+describe("LibraryCalendar iCal", () => {
+  it("names the library for its own address and leaves out programs in a virtual room", () => {
+    const event = (uid: string, extra: string[]) => [
+      "BEGIN:VEVENT", `UID:${uid}`, `SUMMARY:${uid}`, "DTSTART:20270115T000000Z", "DTEND:20270115T010000Z", ...extra, "END:VEVENT",
+    ];
+    const payload = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
+      ...event("concert", ["LOCATION:377 Elkwood Ave\\, New Providence\\, NJ\\, 07974\\, US", "ROOM:Conti Room (Large)"]),
+      ...event("brewery", ["LOCATION:140 Spring Street Unit C\\, New Providence\\, NJ\\, US"]),
+      ...event("webinar", ["LOCATION:US", "ROOM:Virtual"]),
+      ...event("cooking class", ["LOCATION:US", "ROOM:Online"]),
+      ...event("zoom talk", ["LOCATION:US", "ROOM:Online via Zoom"]),
+      "END:VCALENDAR"].join("\r\n");
+    const { events } = parseICalPayload(
+      sourceById("new-providence-library-ical")!, payload,
+      makeIngestionWindow({ fromLocalDate: "2027-01-01", toLocalDate: "2027-02-01" })
+    );
+    expect(events.map((item) => [item.title, item.location])).toEqual([
+      ["concert", "New Providence Memorial Library, 377 Elkwood Ave, New Providence"],
+      ["brewery", "140 Spring Street Unit C, New Providence, NJ, US"],
+    ]);
   });
 });

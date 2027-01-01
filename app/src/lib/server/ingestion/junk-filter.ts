@@ -29,7 +29,7 @@ export const DEFAULT_JUNK_TITLE_PATTERNS: string[] = [
   "\\bin-?service(s)?\\b",
   "\\bprofessional development\\b",
   "\\bearly dismissal\\b",
-  "\\b(half|full) day\\b",
+  "^(?!.*\\bopen house\\b).*\\b(half|full) day\\b",
   "\\bmarking period\\b",
   "\\breport cards?\\b",
   "\\bparent[- ]teacher conferences?\\b",

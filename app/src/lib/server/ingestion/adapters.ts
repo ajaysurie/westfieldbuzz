@@ -2,9 +2,18 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { expandRecurringEvent, sync as icalSync, type VEvent } from "node-ical";
 import { normalizeWhitespace } from "../../events/normalize";
+import { easternDateKey } from "../../events/weekend";
 import { parseSourceDateTime } from "./time";
 import { mapCategory } from "./source-registry";
 import { extractEventsWithLlm } from "./llm-extractor";
+import {
+  mergeRepeatedPosts,
+  monthPageUrls,
+  parseEventsBookingMonth,
+  parseJEventsList,
+  parsePatchCalendar,
+  parseRunSignUp,
+} from "./listing-parsers";
 import { canonicalIdentityText } from "./identity";
 import {
   collapseConsecutiveSlots,
@@ -30,6 +39,8 @@ interface ParsedPayload {
   errors: string[];
   warnings?: string[];
   layoutValid: boolean;
+  /** Only part of the listing was read, so an absent event is not a removed one. */
+  incomplete?: boolean;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -505,10 +516,18 @@ export function parseICalPayload(
         }
         if (!withinWindow(start, end, window)) continue;
         const description = text(effectiveEvent.description ?? event.description);
-        const location = humanVenue(effectiveEvent.location ?? event.location, source.name);
+        const statedPlace = humanVenue(effectiveEvent.location ?? event.location, source.name);
+        // Some library feeds give only their own street address.
+        const location = source.defaultLocation?.includes(statedPlace.split(",")[0].trim())
+          ? source.defaultLocation
+          : statedPlace;
+        // LibraryCalendar names the room apart from the address, and an online
+        // program's address is just "US": "ROOM:Online via Zoom".
+        const room = text((effectiveEvent as unknown as UnknownRecord).room);
+        const onlineRoom = /^(?:online|virtual|zoom)\b/i.test(room);
         if (
           source.group === "core-libraries" &&
-          (isVirtualOnlyEvent({ title, location }) ||
+          (isVirtualOnlyEvent({ title, location: onlineRoom ? room : location, onlineFlag: onlineRoom }) ||
             isRestrictedToNonHomeResidents(source, title, description))
         ) continue;
         const baseId = text(event.uid) || key;
@@ -824,7 +843,7 @@ function finalize(
   }
   return {
     events: unique.events,
-    complete: errors.length === 0,
+    complete: errors.length === 0 && !parsed.incomplete,
     errors,
     warnings: [...(parsed.warnings ?? []), ...unique.warnings],
     responseBytes,
@@ -1069,8 +1088,10 @@ export function parseEventbriteOrganizerPayload(
 }
 
 const DEFAULT_MAX_DETAIL_PAGES = 30;
-const DETAIL_CRAWL_CONCURRENCY = 4;
-const DETAIL_CRAWL_DELAY_MS = 100;
+/** SOPAC's host stops answering after about 26 quick requests, so go gently. */
+const DETAIL_CRAWL_CONCURRENCY = 2;
+const DETAIL_CRAWL_DELAY_MS = 1_500;
+const UNANSWERED_PAGES_TO_STOP = 4;
 const DETAIL_CRAWL_RETRY_MS = 1_000;
 /** Kept free at the end of a crawl so the events it found can be saved. */
 const DETAIL_CRAWL_SAVE_RESERVE_MS = 15_000;
@@ -1405,7 +1426,10 @@ export async function fetchSourceEvents(input: {
   if (source.type === "llm-search") {
     // No page fetch: the model's search grounding is the fetch. Every result
     // must carry its own citation URL or the extractor drops it.
-    const extraction = await extractEventsWithLlm({ source, pageText: "", window });
+    const extraction = await extractEventsWithLlm({ source, pageText: "", window, deadlineAt });
+    if (source.datedEventIds) {
+      for (const event of extraction.events) event.sourceEventId += `#${easternDateKey(event.date)}`;
+    }
     return finalize(
       source,
       { events: extraction.events, errors: extraction.errors, warnings: extraction.warnings, layoutValid: true },
@@ -1420,6 +1444,7 @@ export async function fetchSourceEvents(input: {
       source,
       pageText: stripHtml(response.text),
       window,
+      deadlineAt,
     });
     return finalize(
       source,
@@ -1475,6 +1500,7 @@ export async function fetchSourceEvents(input: {
       source,
       pageText: page.text,
       window,
+      deadlineAt,
     });
     // Every extracted event must cite the post URL it came from (enforced in
     // the extractor). Multiple events can share a post, so the stable key
@@ -1537,8 +1563,9 @@ export async function fetchSourceEvents(input: {
       && new Date(deadlineAt.getTime() - DETAIL_CRAWL_SAVE_RESERVE_MS);
     let fetched = 0;
     let truncatedBy: string | null = null;
+    let unanswered = 0;
     // The first page goes alone, so a host that is too slow for the deadline
-    // gets one request rather than four. The rest go in small paced batches.
+    // gets one request rather than several. The rest go in small paced batches.
     let next = 0;
     while (next < targets.length && !truncatedBy) {
       const first = next === 0;
@@ -1556,8 +1583,11 @@ export async function fetchSourceEvents(input: {
             : String(detail.reason);
           if (isDeadlineError(detail.reason)) truncatedBy = message;
           else errors.push(`${link}: ${message}`);
+          // A missing page is still an answer.
+          unanswered = /returned HTTP \d/.test(message) ? 0 : unanswered + 1;
           continue;
         }
+        unanswered = 0;
         bytes += detail.value.bytes;
         fetched += 1;
         const parsed = parseJsonLdPayload(source, detail.value.text, window);
@@ -1570,8 +1600,7 @@ export async function fetchSourceEvents(input: {
       }
       // SOPAC's host drops connections once it sees too many requests. Each
       // further page would then cost two full timeouts and prolong the block.
-      if (!first && !truncatedBy && next < targets.length
-        && details.every((detail) => detail.status === "rejected")) {
+      if (!truncatedBy && next < targets.length && unanswered >= UNANSWERED_PAGES_TO_STOP) {
         truncatedBy = "the host stopped answering";
       }
     }
@@ -1588,9 +1617,51 @@ export async function fetchSourceEvents(input: {
     }
     return finalize(
       source,
-      { events: all, errors, warnings, layoutValid },
+      { events: all, errors, warnings, layoutValid, incomplete: fetched < links.length },
       bytes,
       index.finalUrl
+    );
+  }
+
+  const readPage = {
+    "patch-calendar": parsePatchCalendar,
+    "jevents-list": parseJEventsList,
+    "events-booking-month": parseEventsBookingMonth,
+  }[source.type as string];
+  if (readPage) {
+    const urls = source.type === "events-booking-month"
+      ? monthPageUrls(source.url, window)
+      : source.pageUrls ?? [source.url];
+    const merged: ParsedPayload = { events: [], errors: [], warnings: [], layoutValid: true };
+    let bytes = 0;
+    for (const url of urls) {
+      try {
+        const response = await fetchOne(source, url, fetchImpl, deadlineAt);
+        bytes += response.bytes;
+        const parsed = readPage(source, response.text, window, stripHtml);
+        merged.events.push(...parsed.events);
+        merged.errors.push(...parsed.errors);
+        merged.warnings!.push(...parsed.warnings);
+        merged.incomplete ||= parsed.incomplete;
+        if (!parsed.layoutValid) merged.errors.push(`${url}: expected calendar markup was missing`);
+      } catch (error) {
+        merged.errors.push(`${url}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (source.type === "patch-calendar") merged.events = mergeRepeatedPosts(merged.events);
+    return finalize(source, merged, bytes, urls[0]);
+  }
+
+  if (source.type === "runsignup-json") {
+    const url = new URL(source.url);
+    url.searchParams.set("start_date", window.fromLocalDate);
+    url.searchParams.set("end_date", window.toLocalDate);
+    const response = await fetchOne(source, url.toString(), fetchImpl, deadlineAt);
+    return finalize(
+      source,
+      parseRunSignUp(source, parseJson(response.text), window, stripHtml),
+      response.bytes,
+      response.finalUrl
     );
   }
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GenerateJson } from "../../ai";
 import { extractEventsWithLlm, validateExtraction } from "../llm-extractor";
+import { makeIngestionWindow } from "../runner";
+import { sourceById } from "../source-registry";
 import type { EventSourcePolicy } from "../types";
 
 const source = {
@@ -239,5 +241,34 @@ describe("llm-search mode", () => {
       expect(call.webSearch).toBe(true);
       expect(call.prompt).toContain("Westfield");
     }
+  });
+});
+
+describe("runs and deadlines", () => {
+  const source = sourceById("cdc-theatre-llm")!;
+  const during = makeIngestionWindow({ fromLocalDate: "2027-02-20", toLocalDate: "2027-04-01" });
+  const item = (startIso: string, endIso: string | null) => ({
+    title: "Grey Gardens", description: "", startIso, endIso, locationText: "", eventUrl: null, cancelled: false,
+  });
+
+  it("keeps a show that opened earlier until its run ends", () => {
+    const { events } = validateExtraction(source, { events: [
+      item("2027-02-12T00:00:00", "2027-02-28T00:00:00"),
+      item("2027-02-12T00:00:00", null),
+    ] }, during);
+    expect(events).toHaveLength(1);
+    expect(events[0].location).toBe("CDC Theatre, 78 Winans Ave, Cranford");
+  });
+
+  it("gives the model only the time the crawl has left", async () => {
+    const generate = vi.fn(async () => ({ events: [] }));
+    const run = (ms: number) => extractEventsWithLlm({
+      source, pageText: "x", window: during, generate, deadlineAt: new Date(Date.now() + ms),
+    });
+    await run(50_000);
+    expect((generate.mock.calls[0] as unknown as [{ timeoutMs: number }])[0].timeoutMs).toBeLessThanOrEqual(30_000);
+    const late = await run(10_000);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(late.errors.join()).toContain("deadline");
   });
 });

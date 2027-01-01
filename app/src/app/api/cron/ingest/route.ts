@@ -16,7 +16,11 @@ import { loadCommunityConfig } from "@/lib/server/ingestion/community-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// At 60 seconds the slowest sources were cut off every night: SOPAC stopped at
+// 27 of 37 pages, and always the same 27.
+export const maxDuration = 300;
+/** Leaves time to save and report, and ends before the five-minute lease does. */
+const CRAWL_BUDGET_MS = 270_000;
 
 function localDate(date: Date): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -44,7 +48,7 @@ export async function GET(request: NextRequest) {
   }
 
   const now = new Date();
-  const deadlineAt = new Date(now.getTime() + 50_000);
+  const deadlineAt = new Date(now.getTime() + CRAWL_BUDGET_MS);
   const db = serverFirestore();
   // Horizon is configuration, not a constant: a 30 day window discarded the
   // town's largest annual events, and the right depth varies by community.
